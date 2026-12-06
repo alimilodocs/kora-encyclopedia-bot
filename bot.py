@@ -157,16 +157,43 @@ def _chunks(text: str):
     return [f"{p}\n— (جزء {i + 1}/{total})" for i, p in enumerate(parts)]
 
 
+def _split_list(s: str) -> list:
+    """قسّم قيمة مفصولة بفواصل عربية «،» إلى عناصر، من غير ما تقطع
+    الفواصل اللي جوّه الأقواس (مثال: (2018، 2022، 2025))."""
+    items, cur, depth = [], "", 0
+    for ch in s:
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth = max(0, depth - 1)
+        if ch == "،" and depth == 0:
+            if cur.strip():
+                items.append(cur.strip())
+            cur = ""
+        else:
+            cur += ch
+    if cur.strip():
+        items.append(cur.strip())
+    return items
+
+
 # ------------------------------------------------- بناء كل النصوص مرة واحدة
 def _player_card(p: dict) -> str:
-    goals = "🧤 حارس مرمى" if "حارس" in p["goals"] else f"⚽ الأهداف: {p['goals']}"
     status = f"اعتزل {p['retired']}" if p["retired"] else "ما زال يلعب"
+    goals_block = (
+        "🧤 حارس مرمى"
+        if "حارس" in p["goals"]
+        else f"⚽ الأهداف\n{p['goals']}"
+    )
+    clubs = "\n".join(f"• {c}" for c in _split_list(p["clubs"]))
+    titles = "\n".join(f"• {t}" for t in _split_list(p["titles"]))
     return (
-        f"⭐ {p['name']} — {p['nat']}\n"
-        f"المركز: {p['pos']} • {status}\n"
-        f"الأندية: {p['clubs']}\n"
-        f"{goals}\n"
-        f"🏆 البطولات: {p['titles']}\n"
+        f"⭐ {p['name']} — {p['nat']}\n\n"
+        f"📍 المركز\n{p['pos']}\n\n"
+        f"📌 الحالة\n{status}\n\n"
+        f"{goals_block}\n\n"
+        f"🏟️ الأندية\n{clubs}\n\n"
+        f"🏆 البطولات\n{titles}\n\n"
         f"—\n"
         f"{p['bio']}"
     )
@@ -957,7 +984,8 @@ def _bd_text(n: int) -> str:
 
 
 def _compare_card(p1: dict, p2: dict) -> str:
-    """بطاقة مقارنة واحدة جنب بعض — كل الحقول كاملة من غير قص."""
+    """بطاقة مقارنة واحدة — كل إحصائية في بلوك لوحدها، وكل لاعب في سطر
+    لوحده، والقوائم الطويلة (أندية/بطولات) عنصر في سطر لوحده."""
     s1, s2 = _short_name(p1), _short_name(p2)
     bd1, bd2 = _ballon_dor_count(p1), _ballon_dor_count(p2)
     wc1, wc2 = _world_cup_years(p1), _world_cup_years(p2)
@@ -968,33 +996,38 @@ def _compare_card(p1: dict, p2: dict) -> str:
     wc2_t = "بطل " + "، ".join(wc2) if wc2 else "لم يفز بها"
     st1 = f"اعتزل {p1['retired']}" if p1["retired"] else "ما زال يلعب"
     st2 = f"اعتزل {p2['retired']}" if p2["retired"] else "ما زال يلعب"
+
+    def _list_block(p: dict, s: str, field: str) -> str:
+        items = _split_list(p[field])
+        return f"▸ {s}:\n" + "\n".join(f"  • {it}" for it in items)
+
     return (
         "━━━ ⚖️ مقارنة لاعبين ━━━\n\n"
         f"⭐ {p1['name']} 🆚 {p2['name']}\n\n"
         "📍 المركز\n"
-        f"• {s1}: {p1['pos']}\n"
-        f"• {s2}: {p2['pos']}\n\n"
+        f"▸ {s1}: {p1['pos']}\n"
+        f"▸ {s2}: {p2['pos']}\n\n"
         "🌍 الجنسية\n"
-        f"• {s1}: {p1['nat']}\n"
-        f"• {s2}: {p2['nat']}\n\n"
+        f"▸ {s1}: {p1['nat']}\n"
+        f"▸ {s2}: {p2['nat']}\n\n"
         "⚽ الأهداف في المسيرة\n"
-        f"• {s1}: {p1['goals']}\n"
-        f"• {s2}: {p2['goals']}\n\n"
+        f"▸ {s1}: {p1['goals']}\n"
+        f"▸ {s2}: {p2['goals']}\n\n"
         "🥇 الكرة الذهبية\n"
-        f"• {s1}: {bd1_t}\n"
-        f"• {s2}: {bd2_t}\n\n"
+        f"▸ {s1}: {bd1_t}\n"
+        f"▸ {s2}: {bd2_t}\n\n"
         "🏆 كأس العالم\n"
-        f"• {s1}: {wc1_t}\n"
-        f"• {s2}: {wc2_t}\n\n"
+        f"▸ {s1}: {wc1_t}\n"
+        f"▸ {s2}: {wc2_t}\n\n"
         "🏟️ الأندية\n"
-        f"• {s1}: {p1['clubs']}\n"
-        f"• {s2}: {p2['clubs']}\n\n"
+        f"{_list_block(p1, s1, 'clubs')}\n\n"
+        f"{_list_block(p2, s2, 'clubs')}\n\n"
         "🏆 أبرز البطولات\n"
-        f"• {s1}: {p1['titles']}\n"
-        f"• {s2}: {p2['titles']}\n\n"
+        f"{_list_block(p1, s1, 'titles')}\n\n"
+        f"{_list_block(p2, s2, 'titles')}\n\n"
         "📌 الحالة\n"
-        f"• {s1}: {st1}\n"
-        f"• {s2}: {st2}\n\n"
+        f"▸ {s1}: {st1}\n"
+        f"▸ {s2}: {st2}\n\n"
         "📅 الأرقام حتى ديسمبر 2026"
     )
 

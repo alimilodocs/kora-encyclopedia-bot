@@ -375,6 +375,48 @@ COACH_CARDS = [_coach_card(c) for c in data.COACHES]
 CLUB_CARDS = [_club_card(c) for c in data.CLUBS]
 H2H_CARDS = [_h2h_card(r) for r in data.H2H_RIVALRIES]
 
+
+def _leaders_line(s: dict) -> str:
+    """سطر موسم واحد: الهداف (العدد) | صانع الأهداف (العدد).
+    لو goals فاضي (موسم ملغى) يتعرض نص الهداف زي ما هو،
+    ولو assister فاضي يتعرض «غير مسجلة» بدل اختراع رقم."""
+    scorer = s["scorer"] if s.get("goals") is None else f"{s['scorer']} ({s['goals']})"
+    ass = (
+        f"{s['assister']} ({s['assists']})"
+        if s.get("assister")
+        else "غير مسجلة"
+    )
+    return f"• {s['season']}: ⚽ {scorer} | 🎨 {ass}"
+
+
+def _leaders_card(league: str) -> str:
+    lines = [
+        f"━━━ 🎯 {league} ━━━",
+        "هداف وصانع أهداف كل موسم 👇",
+        "",
+    ]
+    lines += [_leaders_line(s) for s in data.LEAGUE_SEASON_LEADERS[league]]
+    lines += ["", "📅 الأرقام حتى 6 ديسمبر 2026"]
+    return "\n".join(lines)
+
+
+LEADERS_CARDS = {
+    league: _leaders_card(league)
+    for league in data.LEAGUE_SEASON_LEADERS
+}
+
+LEADERS_LIST_TEXT = (
+    "━━━ 🎯 هدافو الدوريات ━━━\n"
+    "هداف وصانع أهداف كل موسم — اختار الدوري 👇"
+)
+
+
+def leaders_markup() -> InlineKeyboardMarkup:
+    kb = [[InlineKeyboardButton(f"⚽ {name}", callback_data=f"leaders:{name}")]
+          for name in data.LEAGUE_SEASON_LEADERS]
+    kb.append(_back_row("menu"))
+    return InlineKeyboardMarkup(kb)
+
 # --- صفحات القوائم الجاهزة ---
 WC_EDITION_PAGES = _pages(
     [f"• {e['year']}: {e['winner']} × {e['runner_up']} ({e['score']})"
@@ -522,6 +564,7 @@ def main_menu_markup() -> InlineKeyboardMarkup:
         [InlineKeyboardButton("⚽ معلومة اليوم", callback_data="today")],
         [InlineKeyboardButton("⚖️ مقارنة لاعبين", callback_data="compare")],
         [InlineKeyboardButton("⚔️ مواجهات مباشرة", callback_data="h2h")],
+        [InlineKeyboardButton("🎯 هدافو الدوريات", callback_data="leaders")],
         [InlineKeyboardButton("❓ مساعدة", callback_data="help")],
     ]
     return InlineKeyboardMarkup(kb)
@@ -546,7 +589,8 @@ HELP_TEXT = (
     "اكتب /start عشان تفتح القائمة الرئيسية وتختار منها.\n"
     "أو ابحث على طول: /search الاسم (مثال: /search صلاح)\n"
     "أو قارن بين لاعبين: /compare ميسي ضد رونالدو\n"
-    "أو شوف المواجهات المباشرة بين الفرق: /h2h"
+    "أو شوف المواجهات المباشرة بين الفرق: /h2h\n"
+    "أو شوف هداف وصانع أهداف كل موسم في الدوريات: /leaders"
 )
 
 TOUR_MENU_TEXT = "━━━ 🏆 بطولات ━━━\nاختار البطولة من تحت 👇"
@@ -1226,6 +1270,13 @@ async def h2h_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(H2H_LIST_TEXT, reply_markup=h2h_markup())
 
 
+async def leaders_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /leaders — قائمة الدوريات لعرض هداف وصانع أهداف كل موسم."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(LEADERS_LIST_TEXT, reply_markup=leaders_markup())
+
+
 # ------------------------------------------------------------------ الأزرار
 async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
@@ -1256,6 +1307,12 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
             idx = int(cb.split(":")[1])
             await _edit(query, H2H_CARDS[idx],
                         InlineKeyboardMarkup([_back_row("h2h")]))
+        elif cb == "leaders":
+            await _edit(query, LEADERS_LIST_TEXT, leaders_markup())
+        elif cb.startswith("leaders:"):
+            name = cb.split(":", 1)[1]
+            await _edit(query, LEADERS_CARDS[name],
+                        InlineKeyboardMarkup([_back_row("leaders")]))
 
         # --- التصنيفات الرئيسية ---
         elif cb == "cat:tour":
@@ -1504,6 +1561,7 @@ def main():
     app.add_handler(CommandHandler("search", search_cmd))
     app.add_handler(CommandHandler("compare", compare_cmd))
     app.add_handler(CommandHandler("h2h", h2h_cmd))
+    app.add_handler(CommandHandler("leaders", leaders_cmd))
     app.add_handler(CallbackQueryHandler(on_button))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, unknown_text))
     logger.info("موسوعة الكورة شغالة")

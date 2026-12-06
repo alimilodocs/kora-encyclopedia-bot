@@ -307,10 +307,67 @@ def _pages(lines, header: str, per_page: int = PER_PAGE):
     return out
 
 
+def _h2h_card(r: dict) -> str:
+    """بطاقة مواجهة مباشرة — كل إحصائية في بلوك لوحدها، وكل فريق
+    في سطر لوحده، والأهداف «غير مسجلة في المصادر» حيث لا يوجد
+    إجمالي موثوق منشور."""
+    def _goals(n):
+        return str(n) if n is not None else "غير مسجلة في المصادر"
+    note_block = f"📌 ملاحظة\n{r['note']}\n\n" if r.get("note") else ""
+    return (
+        f"━━━ ⚔️ {r['name']} ━━━\n\n"
+        f"{r['team1']} 🆚 {r['team2']}\n\n"
+        "📅 إجمالي المباريات\n"
+        f"{r['matches']} مباراة\n\n"
+        f"🏆 فوز {r['team1']}\n"
+        f"{r['wins1']}\n\n"
+        f"🏆 فوز {r['team2']}\n"
+        f"{r['wins2']}\n\n"
+        "🤝 التعادل\n"
+        f"{r['draws']}\n\n"
+        f"⚽ أهداف {r['team1']}\n"
+        f"{_goals(r['goals1'])}\n\n"
+        f"⚽ أهداف {r['team2']}\n"
+        f"{_goals(r['goals2'])}\n\n"
+        "💥 أكبر فوز\n"
+        f"{r['biggest']}\n"
+        f"{r['biggest_date']}\n\n"
+        "🕐 آخر لقاء\n"
+        f"{r['last']}\n"
+        f"{r['last_date']}\n\n"
+        "🌟 أشهر مباراة\n"
+        f"{r['famous']}\n"
+        f"{r['famous_note']}\n\n"
+        f"{note_block}"
+        "📅 الأرقام حتى 6 ديسمبر 2026"
+    )
+
+
+H2H_LIST_TEXT = (
+    "━━━ ⚔️ مواجهات مباشرة ━━━\n"
+    "أشهر الديربيات والكلاسيكوهات في العالم 👇\n"
+    "اختار مواجهة من تحت:"
+)
+
+
+def h2h_markup() -> InlineKeyboardMarkup:
+    """قائمة المواجهات كلها في شاشة واحدة (زرين في الصف) + رجوع."""
+    names = [r["name"] for r in data.H2H_RIVALRIES]
+    kb = []
+    for i in range(0, len(names), 2):
+        row = [InlineKeyboardButton(names[i], callback_data=f"h2h:{i}")]
+        if i + 1 < len(names):
+            row.append(InlineKeyboardButton(names[i + 1], callback_data=f"h2h:{i + 1}"))
+        kb.append(row)
+    kb.append(_back_row("menu"))
+    return InlineKeyboardMarkup(kb)
+
+
 # --- بطاقات مختصرة جاهزة ---
 PLAYER_CARDS = [_player_card(p) for p in data.PLAYERS]
 COACH_CARDS = [_coach_card(c) for c in data.COACHES]
 CLUB_CARDS = [_club_card(c) for c in data.CLUBS]
+H2H_CARDS = [_h2h_card(r) for r in data.H2H_RIVALRIES]
 
 # --- صفحات القوائم الجاهزة ---
 WC_EDITION_PAGES = _pages(
@@ -458,6 +515,7 @@ def main_menu_markup() -> InlineKeyboardMarkup:
          InlineKeyboardButton("🔍 بحث", callback_data="howsearch")],
         [InlineKeyboardButton("⚽ معلومة اليوم", callback_data="today")],
         [InlineKeyboardButton("⚖️ مقارنة لاعبين", callback_data="compare")],
+        [InlineKeyboardButton("⚔️ مواجهات مباشرة", callback_data="h2h")],
         [InlineKeyboardButton("❓ مساعدة", callback_data="help")],
     ]
     return InlineKeyboardMarkup(kb)
@@ -481,7 +539,8 @@ HELP_TEXT = (
     "━━━ ❓ مساعدة سريعة ━━━\n\n"
     "اكتب /start عشان تفتح القائمة الرئيسية وتختار منها.\n"
     "أو ابحث على طول: /search الاسم (مثال: /search صلاح)\n"
-    "أو قارن بين لاعبين: /compare ميسي ضد رونالدو"
+    "أو قارن بين لاعبين: /compare ميسي ضد رونالدو\n"
+    "أو شوف المواجهات المباشرة بين الفرق: /h2h"
 )
 
 TOUR_MENU_TEXT = "━━━ 🏆 بطولات ━━━\nاختار البطولة من تحت 👇"
@@ -1154,6 +1213,13 @@ async def compare_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await _reply(update.message, _do_compare(query), reply_markup=back_markup())
 
 
+async def h2h_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /h2h — قائمة المواجهات المباشرة كلها في شاشة واحدة."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(H2H_LIST_TEXT, reply_markup=h2h_markup())
+
+
 # ------------------------------------------------------------------ الأزرار
 async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
@@ -1178,6 +1244,12 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         elif cb == "compare":
             context.user_data["awaiting_compare"] = True
             await _edit(query, COMPARE_PROMPT, back_markup())
+        elif cb == "h2h":
+            await _edit(query, H2H_LIST_TEXT, h2h_markup())
+        elif cb.startswith("h2h:"):
+            idx = int(cb.split(":")[1])
+            await _edit(query, H2H_CARDS[idx],
+                        InlineKeyboardMarkup([_back_row("h2h")]))
 
         # --- التصنيفات الرئيسية ---
         elif cb == "cat:tour":
@@ -1425,6 +1497,7 @@ def main():
     app.add_handler(CommandHandler("random", random_cmd))
     app.add_handler(CommandHandler("search", search_cmd))
     app.add_handler(CommandHandler("compare", compare_cmd))
+    app.add_handler(CommandHandler("h2h", h2h_cmd))
     app.add_handler(CallbackQueryHandler(on_button))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, unknown_text))
     logger.info("موسوعة الكورة شغالة")

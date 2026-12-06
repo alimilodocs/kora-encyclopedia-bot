@@ -81,8 +81,9 @@ def _save_users(users):
 USERS = _load_users()
 
 
-def _record_user(user):
-    """سجّل ضغطة /start: إنشاء أو تحديث سجل المستخدم."""
+def _touch_user(user, count_start=False):
+    """سجّل تفاعل: إنشاء أو تحديث سجل المستخدم + عدّاد التفاعلات.
+    count_start=True لما يكون التفاعل ضغطة /start (أو /menu)."""
     today = date.today().isoformat()
     key = str(user.id)
     rec = USERS.get(key)
@@ -92,14 +93,24 @@ def _record_user(user):
             "username": user.username or "",
             "first_seen": today,
             "last_seen": today,
-            "starts": 1,
+            "starts": 1 if count_start else 0,
+            "interactions": 1,
         }
     else:
         rec["first_name"] = user.first_name or rec.get("first_name", "")
         rec["username"] = user.username or rec.get("username", "")
         rec["last_seen"] = today
-        rec["starts"] = rec.get("starts", 0) + 1
+        # سجلات قديمة مفيهاش "interactions": ابدأ من عدد الـ starts بتاعها.
+        rec.setdefault("interactions", rec.get("starts", 0))
+        rec["interactions"] += 1
+        if count_start:
+            rec["starts"] = rec.get("starts", 0) + 1
     _save_users(USERS)
+
+
+def _record_user(user):
+    """سجّل ضغطة /start: إنشاء أو تحديث سجل المستخدم."""
+    _touch_user(user, count_start=True)
 
 
 # ------------------------------------------------------------------ أدوات
@@ -353,6 +364,7 @@ def main_menu_markup() -> InlineKeyboardMarkup:
          InlineKeyboardButton("🇪🇬 الكورة المصرية", callback_data="cat:egypt")],
         [InlineKeyboardButton("📊 أرقام ومعلومة", callback_data="cat:records"),
          InlineKeyboardButton("🔍 بحث", callback_data="howsearch")],
+        [InlineKeyboardButton("⚽ معلومة اليوم", callback_data="today")],
         [InlineKeyboardButton("❓ مساعدة", callback_data="help")],
     ]
     return InlineKeyboardMarkup(kb)
@@ -466,6 +478,7 @@ def records_menu_markup():
     return InlineKeyboardMarkup([
         [InlineKeyboardButton("📊 الأرقام القياسية", callback_data="rec:0"),
          InlineKeyboardButton("🎲 معلومة عشوائية", callback_data="random")],
+        [InlineKeyboardButton("🏅 لوحة الشرف", callback_data="top")],
         _back_row("menu"),
     ])
 
@@ -617,6 +630,59 @@ async def stats_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("\n".join(lines)[:4000])
 
 
+# ------------------------------------------------------------------ لوحة الشرف ومعلومة اليوم
+_MEDALS = ["🥇", "🥈", "🥉"]
+
+
+def _top_board_text() -> str:
+    """لوحة الشرف: أكتر 10 مستخدمين نشاطًا — الاسم الأول بس،
+    من غير يوزرنيم ولا أرقام تعريف ولا أعداد تفاعلات."""
+    ranked = sorted(
+        (r for r in USERS.values() if r.get("interactions", 0) > 0),
+        key=lambda r: r.get("interactions", 0),
+        reverse=True,
+    )[:10]
+    lines = [
+        "━━━ 🏅 لوحة الشرف ━━━",
+        "",
+        "أكتر 10 ناس نشاطًا في البوت 👏",
+        "",
+    ]
+    if not ranked:
+        lines.append("لسه مفيش حد في اللوحة — كن أول واحد! ⚽")
+        return "\n".join(lines)
+    for i, r in enumerate(ranked, 1):
+        name = (r.get("first_name") or "بدون اسم").strip()
+        medal = f" {_MEDALS[i - 1]}" if i <= 3 else ""
+        lines.append(f"{i}. {name}{medal}")
+    return "\n".join(lines)[:4000]
+
+
+def _today_fact(d=None) -> str:
+    """معلومة اليوم: حتمية من يوم السنة، فكل المستخدمين يشوفوا
+    نفس المعلومة في نفس اليوم."""
+    d = d or date.today()
+    return data.RANDOM_FACTS[d.timetuple().tm_yday % len(data.RANDOM_FACTS)]
+
+
+def _today_text(d=None) -> str:
+    return "━━━ ⚽ معلومة اليوم ━━━\n\n" + _today_fact(d)
+
+
+async def top_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /top — مخفي، بيعرض لوحة الشرف."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(_top_board_text(), reply_markup=back_markup())
+
+
+async def today_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /today — مخفي، بيعرض معلومة اليوم."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(_today_text(), reply_markup=back_markup())
+
+
 async def menu_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """أمر /menu — نفس القائمة الرئيسية زي /start بالظبط."""
     await start(update, context)
@@ -672,6 +738,8 @@ async def records_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def random_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
     fact = random.choice(data.RANDOM_FACTS)
     kb = [[InlineKeyboardButton("🎲 معلومة تانية", callback_data="random")],
           _back_row("menu")]
@@ -728,6 +796,8 @@ def search_all(query: str):
 
 async def search_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = " ".join(context.args) if context.args else ""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
     if not query:
         await update.message.reply_text(
             "🔍 اكتب اسم اللي بتدور عليه بعد الأمر، زي كده:\n"
@@ -767,6 +837,8 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     # الرد الفوري على الضغطة أول شيء — عشان الزرار يحس إنه لحظي.
     await query.answer()
+    if query.from_user is not None:
+        _touch_user(query.from_user)
     cb = query.data
 
     try:
@@ -774,6 +846,9 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await _edit(query, START_TEXT, main_menu_markup())
         elif cb == "help":
             await _edit(query, HELP_TEXT, back_markup())
+        elif cb == "today":
+            await _edit(query, _today_text(),
+                        InlineKeyboardMarkup([_back_row("menu")]))
         elif cb == "howsearch":
             await _edit(query,
                 "🔍 للبحث اكتب في الشات:\n/search + الاسم اللي بتدور عليه\n\nمثال:\n/search صلاح\n/search ميسي\n/search ريال مدريد\n/search كأس العالم 2022",
@@ -942,6 +1017,9 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
                         InlineKeyboardMarkup([_back_row("eg")]))
 
         # --- أرقام ومعلومة ---
+        elif cb == "top":
+            await _edit(query, _top_board_text(),
+                        InlineKeyboardMarkup([_back_row("cat:records")]))
         elif cb.startswith("rec:"):
             page = int(cb.split(":")[1])
             await _edit(query, RECORD_PAGES[page],
@@ -999,6 +1077,8 @@ def main():
     app = Application.builder().token(token).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("stats", stats_cmd))
+    app.add_handler(CommandHandler("top", top_cmd))
+    app.add_handler(CommandHandler("today", today_cmd))
     app.add_handler(CommandHandler("menu", menu_cmd))
     app.add_handler(CommandHandler("help", help_cmd))
     app.add_handler(CommandHandler("worldcup", worldcup_cmd))

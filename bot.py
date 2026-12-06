@@ -604,6 +604,7 @@ def main_menu_markup() -> InlineKeyboardMarkup:
         [InlineKeyboardButton("⚽ معلومة اليوم", callback_data="today")],
         [InlineKeyboardButton("⚖️ مقارنة لاعبين", callback_data="compare"),
          InlineKeyboardButton("⚖️ مقارنة أندية", callback_data="compareclubs")],
+        [InlineKeyboardButton("⚖️ مقارنة منتخبات", callback_data="comparenations")],
         [InlineKeyboardButton("⚔️ مواجهات مباشرة", callback_data="h2h")],
         [InlineKeyboardButton("🎯 هدافو الدوريات", callback_data="leaders")],
         [InlineKeyboardButton("❓ مساعدة", callback_data="help")],
@@ -631,6 +632,7 @@ HELP_TEXT = (
     "أو ابحث على طول: /search الاسم (مثال: /search صلاح)\n"
     "أو قارن بين لاعبين: /compare ميسي ضد رونالدو\n"
     "أو قارن بين ناديين: /compareclubs الأهلي ضد الزمالك\n"
+    "أو قارن بين منتخبين: /comparenations البرازيل ضد الأرجنتين\n"
     "أو شوف المواجهات المباشرة بين الفرق: /h2h\n"
     "أو شوف هداف وصانع أهداف كل موسم في الدوريات: /leaders"
 )
@@ -1487,6 +1489,147 @@ async def compare_clubs_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await _reply(update.message, _do_compare_clubs(query), reply_markup=back_markup())
 
 
+# ------------------------------------------------------- مقارنة المنتخبات
+COMPARE_NATIONS_PROMPT = (
+    "━━━ ⚖️ مقارنة منتخبات ━━━\n\n"
+    "اكتب اسمين بالشكل ده:\n"
+    "البرازيل ضد الأرجنتين\n\n"
+    "مثال تاني:\n"
+    "مصر ضد المغرب"
+)
+
+
+def _find_nation(q: str):
+    """لاقي منتخب بالاسم أو الكنية — نفس منطق البحث:
+    تطابق تام أولًا، بعدين تطابق جزئي بترتيب الموسوعة."""
+    qn = normalize(q)
+    if not qn:
+        return None
+    for t in data.NATIONAL_TEAMS:
+        names = [t["name"]] + t.get("aliases", [])
+        if any(normalize(n) == qn for n in names):
+            return t
+    for t in data.NATIONAL_TEAMS:
+        names = [t["name"]] + t.get("aliases", [])
+        if any(qn in normalize(n) or normalize(n) in qn for n in names):
+            return t
+    return None
+
+
+def _suggest_nations(q: str, limit: int = 5):
+    """أقرب أسماء منتخبات لنص مش موجود — للاقتراح بدل الفشل الصامت."""
+    qn = normalize(q)
+    if not qn:
+        return []
+    pool = []
+    for t in data.NATIONAL_TEAMS:
+        for n in [t["name"]] + t.get("aliases", []):
+            pool.append((normalize(n), t["name"]))
+    labels = [lbl for lbl, _ in pool]
+    out = []
+    for lbl in difflib.get_close_matches(qn, labels, n=limit * 2, cutoff=0.4):
+        name = next(nm for l2, nm in pool if l2 == lbl)
+        if name not in out:
+            out.append(name)
+        if len(out) >= limit:
+            return out
+    words = [w for w in qn.split() if len(w) > 2]
+    for t in data.NATIONAL_TEAMS:
+        tn = normalize(t["name"])
+        if any(w in tn for w in words) and t["name"] not in out:
+            out.append(t["name"])
+        if len(out) >= limit:
+            break
+    return out[:limit]
+
+
+def _compare_nations_card(t1: dict, t2: dict) -> str:
+    """بطاقة مقارنة منتخبات — نفس ستايل مقارنة الأندية:
+    كل إحصائية في بلوك لوحدها، وكل منتخب في سطر لوحده،
+    وسطر فاضي بين كل بلوك والتاني، وقوائم السنوات الطويلة
+    بتتلف على سطور قصيرة (بحد أقصى ~48 حرف في السطر)."""
+    def _fifa(t: dict) -> str:
+        r = t.get("fifa_rank")
+        if r is None:
+            return "غير مسجلة"
+        return f"المركز {r} عالميًا"
+
+    def _notes(t1: dict, t2: dict) -> str:
+        out = []
+        for t in (t1, t2):
+            note = t.get("note")
+            if note:
+                out.append(_wrap(f"💡 {t['name']}: {note}", 60, "   "))
+        return ("\n" + "\n".join(out)) if out else ""
+
+    n1, n2 = t1["name"], t2["name"]
+    return (
+        "━━━ ⚖️ مقارنة منتخبات ━━━\n\n"
+        f"⭐ {n1} 🆚 {n2}\n\n"
+        "🌍 الاتحاد القاري\n"
+        f"▸ {n1}: {t1.get('confed') or 'غير مسجلة'}\n"
+        f"▸ {n2}: {t2.get('confed') or 'غير مسجلة'}\n\n"
+        "🏆 كأس العالم\n"
+        f"▸ {n1}: {_wrap(t1.get('wc_text') or 'غير مسجلة', 48, '    ')}\n"
+        f"▸ {n2}: {_wrap(t2.get('wc_text') or 'غير مسجلة', 48, '    ')}\n\n"
+        "🏆 البطولة القارية\n"
+        f"▸ {n1}: {_wrap(t1.get('cont_text') or 'غير مسجلة', 48, '    ')}\n"
+        f"▸ {n2}: {_wrap(t2.get('cont_text') or 'غير مسجلة', 48, '    ')}\n\n"
+        "🥇 أفضل نتيجة في كأس العالم\n"
+        f"▸ {n1}: {t1.get('best_wc') or 'غير مسجلة'}\n"
+        f"▸ {n2}: {t2.get('best_wc') or 'غير مسجلة'}\n\n"
+        "⚽ الهداف التاريخي\n"
+        f"▸ {n1}: {t1.get('top_scorer') or 'غير مسجلة'}\n"
+        f"▸ {n2}: {t2.get('top_scorer') or 'غير مسجلة'}\n\n"
+        "👟 الأكثر مشاركة\n"
+        f"▸ {n1}: {t1.get('most_apps') or 'غير مسجلة'}\n"
+        f"▸ {n2}: {t2.get('most_apps') or 'غير مسجلة'}\n\n"
+        "📊 تصنيف فيفا\n"
+        f"▸ {n1}: {_fifa(t1)}\n"
+        f"▸ {n2}: {_fifa(t2)}"
+        f"{_notes(t1, t2)}\n\n"
+        "📅 الأرقام حتى ديسمبر 2026 — تصنيف فيفا بتاريخ 25 نوفمبر 2026"
+    )
+
+
+def _do_compare_nations(text: str) -> str:
+    """نفّذ المقارنة بين منتخبين من نص المستخدم — بيرجع بطاقة أو رسالة اقتراحات."""
+    parts = _split_compare_input(text)
+    if not parts:
+        return (
+            COMPARE_NATIONS_PROMPT
+            + "\n\nاكتب الاسمين بالشكل ده:\nالبرازيل ضد الأرجنتين"
+        )
+    q1, q2 = parts
+    t1, t2 = _find_nation(q1), _find_nation(q2)
+    if t1 is not None and t2 is not None:
+        return _compare_nations_card(t1, t2)
+    lines = []
+    for q, t in ((q1, t1), (q2, t2)):
+        if t is None:
+            lines.append(f"😕 ملقيتش «{q}» في الموسوعة.")
+            sugg = _suggest_nations(q)
+            if sugg:
+                lines.append("أقرب الأسماء:")
+                lines.extend(f"• {s}" for s in sugg)
+            lines.append("جرّب تاني بالاسم الصح، أو شوف المنتخبات من /start.")
+    found = t1 or t2
+    if found is not None:
+        lines.append(f"\n✅ لقيت «{found['name']}» — اكتب الاسم التاني صح وجرّب تاني.")
+    return "\n".join(lines)
+
+
+async def compare_nations_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    query = " ".join(context.args) if context.args else ""
+    if not query:
+        context.user_data["awaiting_compare_nations"] = True
+        await update.message.reply_text(COMPARE_NATIONS_PROMPT, reply_markup=back_markup())
+        return
+    await _reply(update.message, _do_compare_nations(query), reply_markup=back_markup())
+
+
 async def h2h_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """أمر /h2h — قائمة المواجهات المباشرة كلها في شاشة واحدة."""
     if update.effective_user is not None:
@@ -1528,6 +1671,9 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         elif cb == "compareclubs":
             context.user_data["awaiting_compare_clubs"] = True
             await _edit(query, COMPARE_CLUBS_PROMPT, back_markup())
+        elif cb == "comparenations":
+            context.user_data["awaiting_compare_nations"] = True
+            await _edit(query, COMPARE_NATIONS_PROMPT, back_markup())
         elif cb == "h2h":
             await _edit(query, H2H_LIST_TEXT, h2h_markup())
         elif cb.startswith("h2h:"):
@@ -1741,6 +1887,12 @@ async def unknown_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await _reply(update.message, _do_compare_clubs(text), reply_markup=back_markup())
         return
 
+    if context.user_data.pop("awaiting_compare_nations", False):
+        if update.effective_user is not None:
+            _touch_user(update.effective_user)
+        await _reply(update.message, _do_compare_nations(text), reply_markup=back_markup())
+        return
+
     if context.user_data.pop("awaiting_search", False):
         results = search_all(text)
         if not results:
@@ -1794,6 +1946,7 @@ def main():
     app.add_handler(CommandHandler("search", search_cmd))
     app.add_handler(CommandHandler("compare", compare_cmd))
     app.add_handler(CommandHandler("compareclubs", compare_clubs_cmd))
+    app.add_handler(CommandHandler("comparenations", compare_nations_cmd))
     app.add_handler(CommandHandler("h2h", h2h_cmd))
     app.add_handler(CommandHandler("leaders", leaders_cmd))
     app.add_handler(CallbackQueryHandler(on_button))

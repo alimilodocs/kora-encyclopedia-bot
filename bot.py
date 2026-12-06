@@ -15,10 +15,12 @@ python-telegram-bot v21+ — التوكن من متغير البيئة BOT_TOKEN
   و/start بتبعت الترحيب + القائمة الرئيسية بأزرارها،
   ومفيش أي لوحة أزرار ثابتة تحت في الشات.
 """
+import json
 import logging
 import os
 import random
 import re
+from datetime import date
 
 from telegram import (
     InlineKeyboardButton,
@@ -44,6 +46,60 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 PER_PAGE = 5  # عناصر في كل صفحة
+
+
+# ------------------------------------------------------------------ إحصائيات المستخدمين (لصاحب البوت بس)
+# ملاحظة: users.json بيتخزن على قرص Railway المؤقت، فبيتصفّر مع كل إعادة نشر
+# (redeploy). تحسين مستقبلي: قاعدة بيانات دائمة بدل ملف JSON.
+USERS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "users.json")
+ADMIN_ID = os.environ.get("ADMIN_ID", "")
+
+
+def _load_users():
+    """اقرأ users.json عند التشغيل؛ لو مش موجود أو بايظ ارجع قاموس فاضي."""
+    try:
+        with open(USERS_FILE, "r", encoding="utf-8") as f:
+            users = json.load(f)
+        if isinstance(users, dict):
+            return users
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        logger.warning("users.json مش قادر يتقري: %s", e)
+    return {}
+
+
+def _save_users(users):
+    """احفظ users.json؛ لو القرص مش قابل للكتابة حذّر وكمل عادي."""
+    try:
+        with open(USERS_FILE, "w", encoding="utf-8") as f:
+            json.dump(users, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        logger.warning("users.json مش قادر يتحفظ: %s", e)
+
+
+USERS = _load_users()
+
+
+def _record_user(user):
+    """سجّل ضغطة /start: إنشاء أو تحديث سجل المستخدم."""
+    today = date.today().isoformat()
+    key = str(user.id)
+    rec = USERS.get(key)
+    if rec is None:
+        USERS[key] = {
+            "first_name": user.first_name or "",
+            "username": user.username or "",
+            "first_seen": today,
+            "last_seen": today,
+            "starts": 1,
+        }
+    else:
+        rec["first_name"] = user.first_name or rec.get("first_name", "")
+        rec["username"] = user.username or rec.get("username", "")
+        rec["last_seen"] = today
+        rec["starts"] = rec.get("starts", 0) + 1
+    _save_users(USERS)
 
 
 # ------------------------------------------------------------------ أدوات
@@ -526,11 +582,39 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # بوت عادي زي بقية البوتات: زرار START بتاع تليجرام،
     # والرسالة الأولى بتشيل أي لوحة أزرار قديمة كانت ظاهرة تحت
     # (للي شافوا اللوحة القديمة)، وبعدها القائمة الرئيسية بأزرارها.
+    if update.effective_user is not None:
+        _record_user(update.effective_user)
     await update.message.reply_text(
         "⚽ أهلاً بيك في موسوعة الكورة!",
         reply_markup=ReplyKeyboardRemove(),
     )
     await update.message.reply_text(START_TEXT, reply_markup=main_menu_markup())
+
+
+async def stats_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /stats — مخفي، لصاحب البوت بس (ADMIN_ID من متغيرات البيئة)."""
+    user = update.effective_user
+    if user is None or not ADMIN_ID or str(user.id) != ADMIN_ID:
+        await update.message.reply_text("الأمر ده لصاحب البوت بس 👑")
+        return
+    total_users = len(USERS)
+    total_starts = sum(r.get("starts", 0) for r in USERS.values())
+    recent = sorted(
+        USERS.values(), key=lambda r: r.get("last_seen", ""), reverse=True
+    )[:10]
+    lines = [
+        "━━━ 📊 إحصائيات البوت ━━━",
+        "",
+        f"👥 عدد المستخدمين: {total_users}",
+        f"▶️ إجمالي ضغطات /start: {total_starts}",
+        "",
+        "🕐 آخر 10 مستخدمين:",
+    ]
+    for r in recent:
+        name = r.get("first_name", "") or "بدون اسم"
+        uname = f" (@{r['username']})" if r.get("username") else ""
+        lines.append(f"• {name}{uname} — {r.get('last_seen', '')}")
+    await update.message.reply_text("\n".join(lines)[:4000])
 
 
 async def menu_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -914,6 +998,7 @@ def main():
         raise SystemExit("❌ لازم تحط التوكن في متغير البيئة BOT_TOKEN قبل التشغيل.")
     app = Application.builder().token(token).build()
     app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("stats", stats_cmd))
     app.add_handler(CommandHandler("menu", menu_cmd))
     app.add_handler(CommandHandler("help", help_cmd))
     app.add_handler(CommandHandler("worldcup", worldcup_cmd))

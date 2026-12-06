@@ -307,6 +307,27 @@ def _pages(lines, header: str, per_page: int = PER_PAGE):
     return out
 
 
+def _wrap(text: str, width: int = 64, indent: str = "") -> str:
+    """قسّم نص طويل على سطور قصيرة عند حدود الكلمات —
+    عشان مفيش سطر طويل يوجع العين. المسافة البادئة في أول
+    سطر بتتحفظ، و`indent` هي مسافة سطور التكملة."""
+    stripped = text.lstrip()
+    lead = text[: len(text) - len(stripped)]
+    words = stripped.split()
+    if not words:
+        return text
+    lines, cur = [], lead + words[0]
+    for w in words[1:]:
+        nxt = f"{cur} {w}"
+        if len(nxt) > width:
+            lines.append(cur)
+            cur = indent + w
+        else:
+            cur = nxt
+    lines.append(cur)
+    return "\n".join(lines)
+
+
 def _h2h_card(r: dict) -> str:
     """بطاقة مواجهة مباشرة — كل إحصائية في بلوك لوحدها، وكل فريق
     في سطر لوحده، والأهداف «غير مسجلة في المصادر» حيث لا يوجد
@@ -315,7 +336,7 @@ def _h2h_card(r: dict) -> str:
         return str(n) if n is not None else "غير مسجلة في المصادر"
     def _assister(a):
         return a if a is not None else "غير مسجلة في المصادر"
-    note_block = f"📌 ملاحظة\n{r['note']}\n\n" if r.get("note") else ""
+    note_block = f"📌 ملاحظة\n{_wrap(r['note'])}\n\n" if r.get("note") else ""
     return (
         f"━━━ ⚔️ {r['name']} ━━━\n\n"
         f"{r['team1']} 🆚 {r['team2']}\n\n"
@@ -339,7 +360,7 @@ def _h2h_card(r: dict) -> str:
         f"{r['last_date']}\n\n"
         "🌟 أشهر مباراة\n"
         f"{r['famous']}\n"
-        f"{r['famous_note']}\n\n"
+        f"{_wrap(r['famous_note'])}\n\n"
         "🎯 الهداف التاريخي للمواجهة\n"
         f"{r['top_scorer']}\n\n"
         "🎨 أكثر صانع أهداف في المواجهة\n"
@@ -377,25 +398,44 @@ H2H_CARDS = [_h2h_card(r) for r in data.H2H_RIVALRIES]
 
 
 def _leaders_line(s: dict) -> str:
-    """سطر موسم واحد: الهداف (العدد) | صانع الأهداف (العدد).
+    """سطر موسم واحد. لو السطر في سطر واحد قصير ونضيف يفضل كده
+    (مثال: «2017-18 — صلاح 32 ⚽ / دي بروين 16 🎨»)،
+    ولو طويل يتقسم: الهداف في سطر والصانع في سطر بمسافة بادئة،
+    ولو قيمة واحدة لسه طويلة تتقسّم هي كمان عند حدود الكلمات.
     لو goals فاضي (موسم ملغى) يتعرض نص الهداف زي ما هو،
     ولو assister فاضي يتعرض «غير مسجلة» بدل اختراع رقم."""
-    scorer = s["scorer"] if s.get("goals") is None else f"{s['scorer']} ({s['goals']})"
+    scorer = f"{s['scorer']} {s['goals']}" if s.get("goals") is not None else s["scorer"]
     ass = (
-        f"{s['assister']} ({s['assists']})"
+        f"{s['assister']} {s['assists']}"
         if s.get("assister")
         else "غير مسجلة"
     )
-    return f"• {s['season']}: ⚽ {scorer} | 🎨 {ass}"
+    one = f"• {s['season']} — {scorer} ⚽ / {ass} 🎨"
+    if len(one) <= 64:
+        return one
+    scorer_line = f"  ⚽ {scorer}"
+    ass_line = f"  🎨 {ass}"
+    if len(scorer_line) > 64:
+        scorer_line = _wrap(scorer_line, indent="    ")
+    if len(ass_line) > 64:
+        ass_line = _wrap(ass_line, indent="    ")
+    return f"• {s['season']}:\n{scorer_line}\n{ass_line}"
 
 
 def _leaders_card(league: str) -> str:
+    """بطاقة دوري: 20 موسم — فاصل قصير كل 5 مواسم عشان الحيط
+    الطويل يتكسر، وكل موسم في سطر (أو سطرين لو طويل)."""
     lines = [
         f"━━━ 🎯 {league} ━━━",
+        "",
         "هداف وصانع أهداف كل موسم 👇",
         "",
     ]
-    lines += [_leaders_line(s) for s in data.LEAGUE_SEASON_LEADERS[league]]
+    seasons = data.LEAGUE_SEASON_LEADERS[league]
+    for i, s in enumerate(seasons):
+        lines.append(_leaders_line(s))
+        if (i + 1) % 5 == 0 and i + 1 < len(seasons):
+            lines += ["", "┄┄┄┄┄", ""]
     lines += ["", "📅 الأرقام حتى 6 ديسمبر 2026"]
     return "\n".join(lines)
 
@@ -562,7 +602,8 @@ def main_menu_markup() -> InlineKeyboardMarkup:
         [InlineKeyboardButton("📊 أرقام ومعلومة", callback_data="cat:records"),
          InlineKeyboardButton("🔍 بحث", callback_data="howsearch")],
         [InlineKeyboardButton("⚽ معلومة اليوم", callback_data="today")],
-        [InlineKeyboardButton("⚖️ مقارنة لاعبين", callback_data="compare")],
+        [InlineKeyboardButton("⚖️ مقارنة لاعبين", callback_data="compare"),
+         InlineKeyboardButton("⚖️ مقارنة أندية", callback_data="compareclubs")],
         [InlineKeyboardButton("⚔️ مواجهات مباشرة", callback_data="h2h")],
         [InlineKeyboardButton("🎯 هدافو الدوريات", callback_data="leaders")],
         [InlineKeyboardButton("❓ مساعدة", callback_data="help")],
@@ -589,6 +630,7 @@ HELP_TEXT = (
     "اكتب /start عشان تفتح القائمة الرئيسية وتختار منها.\n"
     "أو ابحث على طول: /search الاسم (مثال: /search صلاح)\n"
     "أو قارن بين لاعبين: /compare ميسي ضد رونالدو\n"
+    "أو قارن بين ناديين: /compareclubs الأهلي ضد الزمالك\n"
     "أو شوف المواجهات المباشرة بين الفرق: /h2h\n"
     "أو شوف هداف وصانع أهداف كل موسم في الدوريات: /leaders"
 )
@@ -1263,6 +1305,176 @@ async def compare_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await _reply(update.message, _do_compare(query), reply_markup=back_markup())
 
 
+# ------------------------------------------------------- مقارنة الأندية
+COMPARE_CLUBS_PROMPT = (
+    "━━━ ⚖️ مقارنة أندية ━━━\n\n"
+    "اكتب اسمين بالشكل ده:\n"
+    "الأهلي ضد الزمالك\n\n"
+    "مثال تاني:\n"
+    "ريال مدريد ضد برشلونة"
+)
+
+
+def _find_club(q: str):
+    """لاقي نادٍ بالاسم أو الكنية — نفس منطق البحث:
+    تطابق تام أولًا، بعدين تطابق جزئي بترتيب الموسوعة."""
+    qn = normalize(q)
+    if not qn:
+        return None
+    for c in data.CLUBS:
+        names = [c["name"]] + c.get("aliases", [])
+        if any(normalize(n) == qn for n in names):
+            return c
+    for c in data.CLUBS:
+        names = [c["name"]] + c.get("aliases", [])
+        if any(qn in normalize(n) or normalize(n) in qn for n in names):
+            return c
+    return None
+
+
+def _suggest_clubs(q: str, limit: int = 5):
+    """أقرب أسماء أندية لنص مش موجود — للاقتراح بدل الفشل الصامت."""
+    qn = normalize(q)
+    if not qn:
+        return []
+    pool = []
+    for c in data.CLUBS:
+        for n in [c["name"]] + c.get("aliases", []):
+            pool.append((normalize(n), c["name"]))
+    labels = [lbl for lbl, _ in pool]
+    out = []
+    for lbl in difflib.get_close_matches(qn, labels, n=limit * 2, cutoff=0.4):
+        name = next(nm for l2, nm in pool if l2 == lbl)
+        if name not in out:
+            out.append(name)
+        if len(out) >= limit:
+            return out
+    words = [w for w in qn.split() if len(w) > 2]
+    for c in data.CLUBS:
+        cn = normalize(c["name"])
+        if any(w in cn for w in words) and c["name"] not in out:
+            out.append(c["name"])
+        if len(out) >= limit:
+            break
+    return out[:limit]
+
+
+def _trophies_word(n: int) -> str:
+    """صيغة عدد البطولات/الألقاب بالعربي."""
+    if n == 0:
+        return "لا ألقاب"
+    if n == 1:
+        return "لقب واحد"
+    if n == 2:
+        return "لقبان"
+    return f"{n} لقبًا"
+
+
+def _compare_clubs_card(c1: dict, c2: dict) -> str:
+    """بطاقة مقارنة أندية — نفس ستايل مقارنة اللاعبين:
+    كل إحصائية في بلوك لوحدها، وكل نادٍ في سطر لوحده،
+    وسطر فاضي بين كل بلوك والتاني."""
+    def _stadium(c: dict) -> str:
+        cap = c.get("capacity")
+        if cap is None:
+            return f"{c.get('stadium') or 'غير مسجلة'}"
+        note = c.get("capacity_note")
+        suffix = f" — {note}" if note else ""
+        return f"{c['stadium']} ({cap:,} متفرج{suffix})"
+
+    def _league(c: dict) -> str:
+        return f"{c.get('league_name') or 'غير مسجلة'} — {_trophies_word(c.get('league_n') or 0)}"
+
+    def _cups(c: dict) -> str:
+        n = c.get("cups_n")
+        if n is None:
+            return "غير مسجلة"
+        main = c.get("cups_main")
+        return f"{_trophies_word(n)}" + (f" (أبرزها {main})" if main else "")
+
+    def _continental(c: dict) -> str:
+        n = c.get("continental_n")
+        if n is None:
+            return "غير مسجلة"
+        main = c.get("continental_main")
+        return f"{_trophies_word(n)}" + (f" (أبرزها {main})" if main else "")
+
+    def _total(c: dict) -> str:
+        n = c.get("total_trophies")
+        if n is None:
+            return "غير مسجلة"
+        return _trophies_word(n)
+
+    n1, n2 = c1["name"], c2["name"]
+    return (
+        "━━━ ⚖️ مقارنة أندية ━━━\n\n"
+        f"⭐ {n1} 🆚 {n2}\n\n"
+        "📅 سنة التأسيس\n"
+        f"▸ {n1}: {c1.get('founded') or 'غير مسجلة'}\n"
+        f"▸ {n2}: {c2.get('founded') or 'غير مسجلة'}\n\n"
+        "🏟️ الملعب\n"
+        f"▸ {n1}: {_stadium(c1)}\n"
+        f"▸ {n2}: {_stadium(c2)}\n\n"
+        "🏆 الدوري\n"
+        f"▸ {n1}: {_league(c1)}\n"
+        f"▸ {n2}: {_league(c2)}\n\n"
+        "🏆 الكؤوس المحلية\n"
+        f"▸ {n1}: {_cups(c1)}\n"
+        f"▸ {n2}: {_cups(c2)}\n\n"
+        "🌍 البطولات القارية\n"
+        f"▸ {n1}: {_continental(c1)}\n"
+        f"▸ {n2}: {_continental(c2)}\n\n"
+        "🏆 إجمالي البطولات\n"
+        f"▸ {n1}: {_total(c1)}\n"
+        f"▸ {n2}: {_total(c2)}\n\n"
+        "⚽ الهداف التاريخي\n"
+        f"▸ {n1}: {c1.get('top_scorer') or 'غير مسجلة'}\n"
+        f"▸ {n2}: {c2.get('top_scorer') or 'غير مسجلة'}\n\n"
+        "👟 الأكثر مشاركة\n"
+        f"▸ {n1}: {c1.get('most_apps') or 'غير مسجلة'}\n"
+        f"▸ {n2}: {c2.get('most_apps') or 'غير مسجلة'}\n\n"
+        "📅 الأرقام حتى ديسمبر 2026"
+    )
+
+
+def _do_compare_clubs(text: str) -> str:
+    """نفّذ المقارنة بين ناديين من نص المستخدم — بيرجع بطاقة أو رسالة اقتراحات."""
+    parts = _split_compare_input(text)
+    if not parts:
+        return (
+            COMPARE_CLUBS_PROMPT
+            + "\n\nاكتب الاسمين بالشكل ده:\nالأهلي ضد الزمالك"
+        )
+    q1, q2 = parts
+    c1, c2 = _find_club(q1), _find_club(q2)
+    if c1 is not None and c2 is not None:
+        return _compare_clubs_card(c1, c2)
+    lines = []
+    for q, c in ((q1, c1), (q2, c2)):
+        if c is None:
+            lines.append(f"😕 ملقيتش «{q}» في الموسوعة.")
+            sugg = _suggest_clubs(q)
+            if sugg:
+                lines.append("أقرب الأسماء:")
+                lines.extend(f"• {s}" for s in sugg)
+            lines.append("جرّب تاني بالاسم الصح، أو شوف الأندية من /start.")
+    found = c1 or c2
+    if found is not None:
+        lines.append(f"\n✅ لقيت «{found['name']}» — اكتب الاسم التاني صح وجرّب تاني.")
+    return "\n".join(lines)
+
+
+async def compare_clubs_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    query = " ".join(context.args) if context.args else ""
+    if not query:
+        context.user_data["awaiting_compare_clubs"] = True
+        await update.message.reply_text(COMPARE_CLUBS_PROMPT, reply_markup=back_markup())
+        return
+    await _reply(update.message, _do_compare_clubs(query), reply_markup=back_markup())
+
+
 async def h2h_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """أمر /h2h — قائمة المواجهات المباشرة كلها في شاشة واحدة."""
     if update.effective_user is not None:
@@ -1301,6 +1513,9 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         elif cb == "compare":
             context.user_data["awaiting_compare"] = True
             await _edit(query, COMPARE_PROMPT, back_markup())
+        elif cb == "compareclubs":
+            context.user_data["awaiting_compare_clubs"] = True
+            await _edit(query, COMPARE_CLUBS_PROMPT, back_markup())
         elif cb == "h2h":
             await _edit(query, H2H_LIST_TEXT, h2h_markup())
         elif cb.startswith("h2h:"):
@@ -1508,6 +1723,12 @@ async def unknown_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await _reply(update.message, _do_compare(text), reply_markup=back_markup())
         return
 
+    if context.user_data.pop("awaiting_compare_clubs", False):
+        if update.effective_user is not None:
+            _touch_user(update.effective_user)
+        await _reply(update.message, _do_compare_clubs(text), reply_markup=back_markup())
+        return
+
     if context.user_data.pop("awaiting_search", False):
         results = search_all(text)
         if not results:
@@ -1560,6 +1781,7 @@ def main():
     app.add_handler(CommandHandler("random", random_cmd))
     app.add_handler(CommandHandler("search", search_cmd))
     app.add_handler(CommandHandler("compare", compare_cmd))
+    app.add_handler(CommandHandler("compareclubs", compare_clubs_cmd))
     app.add_handler(CommandHandler("h2h", h2h_cmd))
     app.add_handler(CommandHandler("leaders", leaders_cmd))
     app.add_handler(CallbackQueryHandler(on_button))

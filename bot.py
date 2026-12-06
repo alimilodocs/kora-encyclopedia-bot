@@ -454,6 +454,7 @@ LEADERS_LIST_TEXT = (
 def leaders_markup() -> InlineKeyboardMarkup:
     kb = [[InlineKeyboardButton(f"⚽ {name}", callback_data=f"leaders:{name}")]
           for name in data.LEAGUE_SEASON_LEADERS]
+    kb.append([InlineKeyboardButton("🏆 الهداف التاريخي لكل دوري", callback_data="alltime")])
     kb.append(_back_row("menu"))
     return InlineKeyboardMarkup(kb)
 
@@ -601,12 +602,15 @@ def main_menu_markup() -> InlineKeyboardMarkup:
          InlineKeyboardButton("🇪🇬 الكورة المصرية", callback_data="cat:egypt")],
         [InlineKeyboardButton("📊 أرقام ومعلومة", callback_data="cat:records"),
          InlineKeyboardButton("🔍 بحث", callback_data="howsearch")],
-        [InlineKeyboardButton("⚽ معلومة اليوم", callback_data="today")],
+        [InlineKeyboardButton("⚽ معلومة اليوم", callback_data="today"),
+         InlineKeyboardButton("🌟 لاعب اليوم", callback_data="playeroftheday")],
         [InlineKeyboardButton("⚖️ مقارنة لاعبين", callback_data="compare"),
          InlineKeyboardButton("⚖️ مقارنة أندية", callback_data="compareclubs")],
+        [InlineKeyboardButton("🐐 ميسي 🆚 رونالدو", callback_data="messironaldo")],
         [InlineKeyboardButton("⚖️ مقارنة منتخبات", callback_data="comparenations")],
         [InlineKeyboardButton("⚔️ مواجهات مباشرة", callback_data="h2h")],
         [InlineKeyboardButton("🎯 هدافو الدوريات", callback_data="leaders")],
+        [InlineKeyboardButton("⭐ مفضلتي", callback_data="myfavs")],
         [InlineKeyboardButton("❓ مساعدة", callback_data="help")],
     ]
     return InlineKeyboardMarkup(kb)
@@ -634,7 +638,19 @@ HELP_TEXT = (
     "أو قارن بين ناديين: /compareclubs الأهلي ضد الزمالك\n"
     "أو قارن بين منتخبين: /comparenations البرازيل ضد الأرجنتين\n"
     "أو شوف المواجهات المباشرة بين الفرق: /h2h\n"
-    "أو شوف هداف وصانع أهداف كل موسم في الدوريات: /leaders"
+    "أو شوف هداف وصانع أهداف كل موسم في الدوريات: /leaders\n"
+    "أو شوف تشكيلة الأحلام في التاريخ: /dreamxi\n"
+    "أو شوف الهداف التاريخي لكل دوري: /alltime\n"
+    "أو شوف هداف كل منتخب عبر التاريخ: /ntopscorers\n"
+    "أو شوف أغلى الصفقات في التاريخ: /transfers\n"
+    "أو شوف لاعب اليوم: /playeroftheday\n"
+    "أو لاعب عشوائي: /randomplayer\n"
+    "أو شوف اللاعبين حسب المركز: /position مهاجم\n"
+    "أو حسب الجنسية: /nationality البرازيل\n"
+    "أو ضيف لاعب أو نادي للمفضلة: /fav صلاح\n"
+    "أو شوف مفضلتك: /myfavs\n"
+    "أو شوف أكثر اللاعبين تتويجًا في التاريخ: /decorated\n"
+    "أو شوف ميسي ضد رونالدو بالتفصيل: /messironaldo"
 )
 
 TOUR_MENU_TEXT = "━━━ 🏆 بطولات ━━━\nاختار البطولة من تحت 👇"
@@ -691,6 +707,7 @@ def tr_menu_markup():
         [InlineKeyboardButton("🏆 كأس أمم إفريقيا", callback_data="tr:afcon"),
          InlineKeyboardButton("🏆 كوبا أمريكا", callback_data="tr:copa")],
         [InlineKeyboardButton("🏆 كأس أمم أوروبا", callback_data="tr:euro")],
+        [InlineKeyboardButton("⚽ هدافو المنتخبات", callback_data="ntopscorers")],
         _back_row("cat:tour"),
     ])
 
@@ -726,6 +743,9 @@ def records_menu_markup():
         [InlineKeyboardButton("📊 الأرقام القياسية", callback_data="rec:0"),
          InlineKeyboardButton("🎲 معلومة عشوائية", callback_data="random")],
         [InlineKeyboardButton("🏅 لوحة الشرف", callback_data="top")],
+        [InlineKeyboardButton("🌟 تشكيلة الأحلام", callback_data="dreamxi"),
+         InlineKeyboardButton("💰 أغلى الصفقات", callback_data="transfers")],
+        [InlineKeyboardButton("👑 أكثر اللاعبين تتويجًا", callback_data="decorated")],
         _back_row("menu"),
     ])
 
@@ -753,8 +773,10 @@ def players_markup(page: int, ctx=None):
         ctx.user_data["leg_page"] = page
     names = [p["name"] for p in data.PLAYERS]
     kb, _ = _name_grid(names, "pl", page, PER_PAGE, "menu")
-    return kb
-
+    rows = [[InlineKeyboardButton("🎲 لاعب عشوائي",
+                                  callback_data="randomplayer")]]
+    rows += kb.inline_keyboard
+    return InlineKeyboardMarkup(rows)
 
 def coaches_markup(page: int, ctx=None):
     if ctx is not None:
@@ -1645,6 +1667,685 @@ async def leaders_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 # ------------------------------------------------------------------ الأزرار
+_LINE_ICONS = {
+    "حارس المرمى": "🧤",
+    "الدفاع": "🛡️",
+    "الوسط": "🎩",
+    "الهجوم": "⚽",
+}
+
+
+def _dream_xi_card() -> str:
+    """بطاقة تشكيلة الأحلام — مبنية من data.DREAM_XI:
+    كل خط عنوانه + لاعبيه، سطر واحد لكل لاعب، وسطر فاضي بين الخطوط."""
+    lines = [
+        "━━━ 🌟 تشكيلة الأحلام ━━━",
+        "",
+        "أفضل 11 لاعب في التاريخ — خطة 4-3-3 👇",
+        "",
+    ]
+    current_line = None
+    for entry in data.DREAM_XI:
+        if entry["line"] != current_line:
+            if current_line is not None:
+                lines.append("")
+            current_line = entry["line"]
+            lines.append(f"{_LINE_ICONS.get(current_line, '⭐')} {current_line}")
+        lines.append(f"▸ {entry['name']} — {entry['reason']}")
+    lines += ["", "📅 التشكيلة من لاعبي الموسوعة — حتى 6 ديسمبر 2026"]
+    return "\n".join(lines)
+
+
+DREAM_XI_TEXT = _dream_xi_card()
+
+
+async def dreamxi_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /dreamxi — بطاقة تشكيلة الأحلام (أفضل 11 لاعب في التاريخ، 4-3-3)."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(DREAM_XI_TEXT, reply_markup=back_markup())
+
+
+def _alltime_card() -> str:
+    """بطاقة الهداف التاريخي لكل دوري — سطر واحد لكل دوري:
+    الدوريات الخمسة من LEAGUES + الدوري المصري من EGYPT_LEAGUE."""
+    lines = [
+        "━━━ 🏆 الهداف التاريخي لكل دوري ━━━",
+        "",
+    ]
+    for name, lg in data.LEAGUES.items():
+        lines.append(f"⚽ {name} — {lg['top_scorer']}")
+    eg_name, eg_goals = data.EGYPT_LEAGUE["all_time_top_scorers"][0]
+    eg_name = eg_name.split("(")[0].strip()
+    lines.append(f"⚽ الدوري المصري — {eg_name} — {eg_goals} هدفًا")
+    lines += ["", "📅 الأرقام حتى 6 ديسمبر 2026"]
+    return "\n".join(lines)
+
+
+ALLTIME_TEXT = _alltime_card()
+
+
+def _ntopscorers_card() -> str:
+    """بطاقة هداف كل منتخب عبر التاريخ — سطر واحد لكل منتخب."""
+    lines = [
+        "━━━ ⚽ هدافو المنتخبات ━━━",
+        "",
+        "الهداف التاريخي لكل منتخب 👇",
+        "",
+    ]
+    for row in data.NT_TOP_SCORERS:
+        lines.append(
+            f"{row['flag']} {row['team']} — {row['scorer']} — {row['goals']} هدفًا"
+        )
+    lines += ["", "📅 الأرقام حتى 6 ديسمبر 2026"]
+    return "\n".join(lines)
+
+
+NTOPSCORERS_TEXT = _ntopscorers_card()
+
+
+async def alltime_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /alltime — الهداف التاريخي لكل دوري في بطاقة واحدة."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(
+        ALLTIME_TEXT,
+        reply_markup=InlineKeyboardMarkup([_back_row("leaders")]))
+
+
+async def ntopscorers_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /ntopscorers — هداف كل منتخب عبر التاريخ في بطاقة واحدة."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(
+        NTOPSCORERS_TEXT,
+        reply_markup=InlineKeyboardMarkup([_back_row("tr")]))
+
+
+_RANK_EMOJI = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣", "🔟"]
+
+
+def _transfers_card() -> str:
+    """بطاقة أغلى 10 صفقات في التاريخ — بلوك لكل صفقة،
+    وسطر فاضي بين كل بلوك والتاني."""
+    lines = ["━━━ 💰 أغلى الصفقات في التاريخ ━━━", ""]
+    for i, t in enumerate(data.TOP_TRANSFERS):
+        fee = f"{t['fee_eur_m']:g} مليون يورو"
+        lines += [
+            f"{_RANK_EMOJI[i]} {t['player']}",
+            f"▸ من {t['from_club']} إلى {t['to_club']}",
+            f"▸ {t['year']} — {fee}",
+            "",
+        ]
+    lines.append("📅 الأرقام حتى ديسمبر 2026 — المصدر: Transfermarkt")
+    return "\n".join(lines)
+
+
+TRANSFERS_CARD = _transfers_card()
+
+
+async def transfers_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /transfers — بطاقة أغلى الصفقات في التاريخ."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(TRANSFERS_CARD, reply_markup=back_markup())
+
+
+def _player_of_the_day(d=None) -> dict:
+    """لاعب اليوم: حتمي من يوم السنة، فكل المستخدمين يشوفوا
+    نفس اللاعب في نفس اليوم."""
+    d = d or date.today()
+    return data.PLAYERS[d.timetuple().tm_yday % len(data.PLAYERS)]
+
+
+def _player_of_the_day_text(d=None) -> str:
+    d = d or date.today()
+    return (
+        "━━━ 🌟 لاعب اليوم ━━━\n"
+        f"📅 {d.strftime('%d/%m/%Y')}\n\n"
+        + _player_card(_player_of_the_day(d))
+    )
+
+
+async def playeroftheday_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /playeroftheday — بيعرض لاعب اليوم (بطاقته الكاملة)."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(_player_of_the_day_text(),
+                                    reply_markup=back_markup())
+
+
+async def randomplayer_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /randomplayer — بيعرض بطاقة لاعب عشوائي كاملة."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(_player_card(random.choice(data.PLAYERS)),
+                                    reply_markup=back_markup())
+
+
+POS_CATEGORIES = ["حارس مرمى", "مدافع", "وسط", "مهاجم"]
+
+
+_POS_EMOJI = {"حارس مرمى": "🧤", "مدافع": "🛡️", "وسط": "🎯", "مهاجم": "⚽"}
+
+
+_POS_ALIASES = {
+    "حارس": "حارس مرمى",
+    "حراس": "حارس مرمى",
+    "دفاع": "مدافع",
+    "مدافعين": "مدافع",
+    "وسط": "وسط",
+    "نص": "وسط",
+    "هجوم": "مهاجم",
+    "مهاجمين": "مهاجم",
+    "جناح": "مهاجم",
+}
+
+
+def _primary_pos(pos: str) -> str:
+    """المركز الأساسي للاعب من حقل pos — أول جزء قبل «/»،
+    وبعدين تصنيفه في واحدة من 4 فئات.
+    التطبيق على كل قيم pos في البيانات (25 قيمة) في CHANGES.md."""
+    first = pos.split("/")[0].strip()
+    if first.startswith("حارس"):
+        return "حارس مرمى"
+    if first.startswith("مدافع") or first.startswith("ظهير") or first.startswith("قلب دفاع"):
+        return "مدافع"
+    if first.startswith("لاعب وسط") or first.startswith("صانع ألعاب") or first.startswith("وسط"):
+        return "وسط"
+    if first.startswith("مهاجم") or first.startswith("جناح"):
+        return "مهاجم"
+    raise ValueError(f"مركز غير معروف في البيانات: {pos!r}")
+
+
+POS_PLAYERS = {c: [] for c in POS_CATEGORIES}
+
+for _i, _p in enumerate(data.PLAYERS):
+    POS_PLAYERS[_primary_pos(_p["pos"])].append(_i)
+
+
+NAT_PLAYERS = {}
+
+# الجنسيات ذرّات: «الأرجنتين / إسبانيا» بتتعدّ في البلدين.
+for _i, _p in enumerate(data.PLAYERS):
+    for _n in _p["nat"].split("/"):
+        _n = _n.strip()
+        if _n:
+            NAT_PLAYERS.setdefault(_n, []).append(_i)
+
+
+_NAT_SORTED = sorted(NAT_PLAYERS, key=lambda n: (-len(NAT_PLAYERS[n]), n))
+
+
+def _plural_players(n: int) -> str:
+    return _plural_ar(n, "لاعب واحد", "لاعبان", "لاعبين", "لاعبًا")
+
+
+POS_LIST_TEXT = (
+    "━━━ 🔍 بحث بالمركز ━━━\n"
+    "اختار المركز من تحت 👇\n\n"
+    + "\n".join(
+        f"{_POS_EMOJI[c]} {c} — {_plural_players(len(POS_PLAYERS[c]))}"
+        for c in POS_CATEGORIES
+    )
+)
+
+
+NAT_LIST_TEXT = (
+    "━━━ 🌍 بحث بالجنسية ━━━\n"
+    "اختار الجنسية من تحت 👇\n\n"
+    + "\n".join(
+        f"• {n} — {_plural_players(len(NAT_PLAYERS[n]))}" for n in _NAT_SORTED
+    )
+)
+
+
+HOWSEARCH_TEXT = (
+    "🔍 للبحث اكتب في الشات:\n"
+    "/search + الاسم اللي بتدور عليه\n\n"
+    "مثال:\n"
+    "/search صلاح\n"
+    "/search ميسي\n"
+    "/search ريال مدريد\n"
+    "/search كأس العالم 2022\n\n"
+    "أو شوف اللاعبين حسب المركز أو الجنسية من تحت 👇"
+)
+
+
+def howsearch_markup() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("🔍 بحث بالمركز", callback_data="filterpos"),
+         InlineKeyboardButton("🌍 بحث بالجنسية", callback_data="filternat")],
+        _back_row("menu"),
+    ])
+
+
+def filter_pos_markup() -> InlineKeyboardMarkup:
+    kb = [[InlineKeyboardButton(
+        f"{_POS_EMOJI[c]} {c} ({len(POS_PLAYERS[c])})",
+        callback_data=f"filterpos:{c}")]
+        for c in POS_CATEGORIES]
+    kb.append(_back_row("howsearch"))
+    return InlineKeyboardMarkup(kb)
+
+
+def filter_nat_markup() -> InlineKeyboardMarkup:
+    kb = []
+    for i in range(0, len(_NAT_SORTED), 2):
+        row = [InlineKeyboardButton(
+            f"🌍 {_NAT_SORTED[i]} ({len(NAT_PLAYERS[_NAT_SORTED[i]])})",
+            callback_data=f"filternat:{_NAT_SORTED[i]}")]
+        if i + 1 < len(_NAT_SORTED):
+            row.append(InlineKeyboardButton(
+                f"🌍 {_NAT_SORTED[i + 1]} ({len(NAT_PLAYERS[_NAT_SORTED[i + 1]])})",
+                callback_data=f"filternat:{_NAT_SORTED[i + 1]}"))
+        kb.append(row)
+    kb.append(_back_row("howsearch"))
+    return InlineKeyboardMarkup(kb)
+
+
+FILTER_PAGE_SIZE = 10  # لاعبين في صفحة نتائج الفلتر (لما النتائج أكتر من 20)
+
+
+def _filter_screen(kind: str, value: str, page: int):
+    """شاشة نتائج فلتر: قائمة مرقمة + أزرار أسماء تفتح بطاقة اللاعب.
+    لو النتائج أكتر من 20 بتتقسم صفحات (10 في الصفحة)."""
+    if kind == "pos":
+        idxs = POS_PLAYERS[value]
+        emoji = _POS_EMOJI[value]
+    else:
+        idxs = NAT_PLAYERS[value]
+        emoji = "🌍"
+    total = len(idxs)
+    pages = (total + FILTER_PAGE_SIZE - 1) // FILTER_PAGE_SIZE if total > 20 else 1
+    page = max(0, min(page, pages - 1))
+    if pages == 1:
+        shown, start = idxs, 0
+    else:
+        start = page * FILTER_PAGE_SIZE
+        shown = idxs[start:start + FILTER_PAGE_SIZE]
+    lines = [
+        f"━━━ {emoji} {value} ━━━",
+        f"{_plural_players(total)} — اختار لاعب من تحت 👇",
+        "",
+    ]
+    for i, idx in enumerate(shown, start + 1):
+        p = data.PLAYERS[idx]
+        lines.append(f"{i}. {p['name']} — {p['pos']} / {p['nat']}")
+    if pages > 1:
+        lines.append(f"— صفحة {page + 1} من {pages}")
+    kb = []
+    for i in range(0, len(shown), 2):
+        row = [InlineKeyboardButton(
+            data.PLAYERS[shown[i]]["name"], callback_data=f"pl:{shown[i]}")]
+        if i + 1 < len(shown):
+            row.append(InlineKeyboardButton(
+                data.PLAYERS[shown[i + 1]]["name"],
+                callback_data=f"pl:{shown[i + 1]}"))
+        kb.append(row)
+    prefix = f"filterpos:{value}" if kind == "pos" else f"filternat:{value}"
+    nav = _pager_row(prefix, page, pages)
+    if nav:
+        kb.append(nav)
+    kb.append(_back_row("howsearch"))
+    return "\n".join(lines), InlineKeyboardMarkup(kb)
+
+
+def _suggest_values(q: str, values, limit: int = 5):
+    """أقرب القيم لنص مش موجود — نفس نمط _suggest_players:
+    تطابق تقريبي (difflib) وبعدين تطابق بالكلمات."""
+    qn = normalize(q)
+    if not qn:
+        return []
+    pool = [(normalize(v), v) for v in values]
+    labels = [lbl for lbl, _ in pool]
+    out = []
+    for lbl in difflib.get_close_matches(qn, labels, n=limit * 2, cutoff=0.4):
+        name = next(nm for l2, nm in pool if l2 == lbl)
+        if name not in out:
+            out.append(name)
+        if len(out) >= limit:
+            return out
+    words = [w for w in qn.split() if len(w) > 2]
+    for v in values:
+        vn = normalize(v)
+        if any(w in vn for w in words) and v not in out:
+            out.append(v)
+        if len(out) >= limit:
+            break
+    return out[:limit]
+
+
+def _match_position(q: str):
+    """طابق نص المستخدم مع فئة مركز: اسم كامل، أو كنية، أو جزء من الاسم."""
+    qn = normalize(q)
+    if not qn:
+        return None
+    for c in POS_CATEGORIES:
+        if normalize(c) == qn:
+            return c
+    for alias, c in _POS_ALIASES.items():
+        if normalize(alias) == qn:
+            return c
+    for c in POS_CATEGORIES:
+        cn = normalize(c)
+        if qn in cn or cn in qn:
+            return c
+    return None
+
+
+def _match_nationality(q: str):
+    """طابق نص المستخدم مع جنسية: اسم كامل أو جزء منه."""
+    qn = normalize(q)
+    if not qn:
+        return None
+    for n in NAT_PLAYERS:
+        if normalize(n) == qn:
+            return n
+    for n in NAT_PLAYERS:
+        nn = normalize(n)
+        if qn in nn or nn in qn:
+            return n
+    return None
+
+
+async def position_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /position — لاعبين حسب المركز."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    query = " ".join(context.args) if context.args else ""
+    if not query:
+        await update.message.reply_text(
+            POS_LIST_TEXT, reply_markup=filter_pos_markup())
+        return
+    cat = _match_position(query)
+    if cat is None:
+        sugg = _suggest_values(query, POS_CATEGORIES)
+        lines = [f"😕 ملقيتش مركز «{query}» في الموسوعة."]
+        if sugg:
+            lines.append("أقرب المراكز:")
+            lines.extend(f"• {s}" for s in sugg)
+        lines.append("المراكز المتاحة: حارس مرمى، مدافع، وسط، مهاجم.")
+        await update.message.reply_text("\n".join(lines), reply_markup=back_markup())
+        return
+    text, markup = _filter_screen("pos", cat, 0)
+    await update.message.reply_text(text, reply_markup=markup)
+
+
+async def nationality_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /nationality — لاعبين حسب الجنسية."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    query = " ".join(context.args) if context.args else ""
+    if not query:
+        await update.message.reply_text(
+            NAT_LIST_TEXT, reply_markup=filter_nat_markup())
+        return
+    nat = _match_nationality(query)
+    if nat is None:
+        sugg = _suggest_values(query, list(NAT_PLAYERS))
+        lines = [f"😕 ملقيتش جنسية «{query}» في الموسوعة."]
+        if sugg:
+            lines.append("أقرب الجنسيات:")
+            lines.extend(f"• {s}" for s in sugg)
+        lines.append("اكتب /nationality من غير حاجة عشان تشوف كل الجنسيات.")
+        await update.message.reply_text("\n".join(lines), reply_markup=back_markup())
+        return
+    text, markup = _filter_screen("nat", nat, 0)
+    await update.message.reply_text(text, reply_markup=markup)
+
+
+FAV_USAGE_TEXT = (
+    "━━━ ⭐ مفضلتي ━━━\n\n"
+    "عشان تضيف لاعب أو نادٍ للمفضلة اكتب:\n"
+    "/fav الاسم\n\n"
+    "مثال:\n"
+    "/fav صلاح\n"
+    "/fav ريال مدريد\n\n"
+    "وعشان تشوف مفضلتك اكتب /myfavs"
+)
+
+
+FAV_ADD_PROMPT = (
+    "━━━ ⭐ أضف مفضلة ━━━\n\n"
+    "اكتب اسم لاعب أو نادٍ، وأنا هضيفه للمفضلة.\n\n"
+    "مثال:\n"
+    "صلاح\n"
+    "ريال مدريد"
+)
+
+
+FAV_EMPTY_TEXT = (
+    "━━━ ⭐ مفضلتي ━━━\n\n"
+    "لسه مضفتش حد للمفضلة — جرّب /fav صلاح\n\n"
+    "أو دوس «➕ أضف مفضلة» واكتب الاسم."
+)
+
+
+FAV_CLEARED_TEXT = (
+    "🗑️ مسحت كل المفضلة.\n\n"
+    "لسه مضفتش حد للمفضلة — جرّب /fav صلاح\n\n"
+    "أو دوس «➕ أضف مفضلة» واكتب الاسم."
+)
+
+
+def _get_favs(user) -> list:
+    """قائمة مفضلة المستخدم — سجل قديم من غير «favs» يشتغل عادي
+    (القائمة بتتضاف له عند أول استخدام)."""
+    if user is None:
+        return []
+    rec = USERS.get(str(user.id))
+    if rec is None:
+        return []
+    return rec.setdefault("favs", [])
+
+
+def _add_fav_entry(user, fav_type: str, name: str) -> str:
+    """ضيف عنصر للمفضلة واحفظه — بيرجع رسالة التأكيد أو رسالة
+    إنه موجود أصلًا. لو السجل مش موجود أصلًا بيتعمل الأول."""
+    key = str(user.id)
+    if key not in USERS:
+        _touch_user(user)
+    favs = USERS[key].setdefault("favs", [])
+    for f in favs:
+        if f.get("type") == fav_type and f.get("name") == name:
+            return f"⭐ {name} موجود أصلًا في مفضلتك 🙂"
+    favs.append({"type": fav_type, "name": name})
+    _save_users(USERS)
+    return f"✅ ضفت {name} للمفضلة"
+
+
+def _do_add_fav(user, text: str) -> str:
+    """نفّذ إضافة مفضلة من نص المستخدم — لاعب أولًا، بعدين نادٍ،
+    ولو مش موجود بيرجع أقرب الأسماء المقترحة."""
+    q = (text or "").strip()
+    if not q:
+        return FAV_USAGE_TEXT
+    p = _find_player(q)
+    if p is not None:
+        return _add_fav_entry(user, "player", p["name"])
+    c = _find_club(q)
+    if c is not None:
+        return _add_fav_entry(user, "club", c["name"])
+    sugg = []
+    for s in _suggest_players(q) + _suggest_clubs(q):
+        if s not in sugg:
+            sugg.append(s)
+        if len(sugg) >= 5:
+            break
+    lines = [f"😕 ملقيتش «{q}» في الموسوعة."]
+    if sugg:
+        lines.append("أقرب الأسماء:")
+        lines.extend(f"• {s}" for s in sugg)
+    lines.append("جرّب تاني بالاسم الصح، أو شوف الأقسام من /start.")
+    return "\n".join(lines)
+
+
+def _favs_text(user) -> str:
+    """نص شاشة المفضلة — سطر لكل عنصر: الاسم + نوعه."""
+    favs = _get_favs(user)
+    if not favs:
+        return FAV_EMPTY_TEXT
+    lines = ["━━━ ⭐ مفضلتي ━━━", ""]
+    for i, f in enumerate(favs, 1):
+        if f.get("type") == "player":
+            lines.append(f"{i}. ⭐ {f.get('name')} — لاعب")
+        else:
+            lines.append(f"{i}. 🏟️ {f.get('name')} — نادٍ")
+    lines += ["", "دوس على أي اسم عشان تفتح بطاقته 👇"]
+    return "\n".join(lines)
+
+
+def _favs_markup(user) -> InlineKeyboardMarkup:
+    """أزرار شاشة المفضلة — زر لكل عنصر بيفتح بطاقته،
+    و«أضف مفضلة» و«مسح الكل» (المسح بس لو فيه عناصر)."""
+    kb = []
+    for f in _get_favs(user):
+        if f.get("type") == "player":
+            idx = next((i for i, p in enumerate(data.PLAYERS)
+                        if p["name"] == f.get("name")), None)
+            cb = f"pl:{idx}" if idx is not None else None
+        else:
+            idx = next((i for i, c in enumerate(data.CLUBS)
+                        if c["name"] == f.get("name")), None)
+            cb = f"cl:{idx}" if idx is not None else None
+        if cb is None:
+            continue
+        kb.append([InlineKeyboardButton(f.get("name"), callback_data=cb)])
+    kb.append([InlineKeyboardButton("➕ أضف مفضلة", callback_data="favadd")])
+    if _get_favs(user):
+        kb.append([InlineKeyboardButton("🗑️ مسح الكل", callback_data="favclear")])
+    kb.append(_back_row("menu"))
+    return InlineKeyboardMarkup(kb)
+
+
+async def fav_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /fav — ضيف لاعب أو نادٍ للمفضلة."""
+    if update.effective_user is None:
+        return
+    _touch_user(update.effective_user)
+    query = " ".join(context.args) if context.args else ""
+    if not query:
+        await update.message.reply_text(FAV_USAGE_TEXT, reply_markup=back_markup())
+        return
+    await update.message.reply_text(
+        _do_add_fav(update.effective_user, query), reply_markup=back_markup())
+
+
+async def myfavs_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /myfavs — اعرض مفضلة المستخدم بأزرارها."""
+    if update.effective_user is None:
+        return
+    _touch_user(update.effective_user)
+    await update.message.reply_text(
+        _favs_text(update.effective_user),
+        reply_markup=_favs_markup(update.effective_user))
+
+
+_DECORATED_RANK_EMOJI = {
+    1: "1️⃣", 2: "2️⃣", 3: "3️⃣", 4: "4️⃣", 5: "5️⃣",
+    6: "6️⃣", 7: "7️⃣", 8: "8️⃣", 9: "9️⃣", 10: "🔟",
+}
+
+
+def _decorated_card() -> str:
+    """بطاقة أكثر اللاعبين تتويجًا — بلوك لكل لاعب (الترتيب، الاسم،
+    عدد الألقاب، والأندية/المنتخب في سطر)، وسطر فاضي بين كل بلوك والتاني.
+    الترتيب بيتحسب من عدد الألقاب، فالمتعادلين بياخدوا نفس الرقم
+    (مثال: المركز السابع مرتين، والتاسع مرتين)."""
+    lines = ["━━━ 👑 أكثر اللاعبين تتويجًا في التاريخ ━━━", ""]
+    for p in data.MOST_DECORATED:
+        rank = 1 + sum(1 for q in data.MOST_DECORATED if q["trophies"] > p["trophies"])
+        lines.append(f"{_DECORATED_RANK_EMOJI[rank]} {p['name']} — {p['trophies']} لقبًا")
+        lines.append(_wrap(f"▸ {p['clubs']}", indent="  "))
+        lines.append("")
+    lines.append("📅 الأرقام حتى ديسمبر 2026")
+    lines.append(_wrap("🏆 ألقاب رسمية للفريق الأول مع الأندية والمنتخب، بدون جوائز فردية وبطولات الناشئين"))
+    return "\n".join(lines)
+
+
+DECORATED_CARD = _decorated_card()
+
+
+async def decorated_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /decorated — أكثر اللاعبين تتويجًا في التاريخ."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(DECORATED_CARD, reply_markup=back_markup())
+
+
+def _messi_ronaldo_card() -> str:
+    """بطاقة ميسي ضد رونالدو — قسمين: (1) المواجهات المباشرة من
+    data.MESSI_RONALDO_H2H، (2) مقارنة مسيرة مختصرة من data.PLAYERS
+    (الأهداف والتمريرات نصوص موثقة جاهزة، والبطولات والكرة الذهبية
+    ورجل المباراة أرقام من نفس القاموسين — مفيش رقم يُكتب باليد)."""
+    h = data.MESSI_RONALDO_H2H
+    messi = next(p for p in data.PLAYERS if p["name"] == "ليونيل ميسي")
+    ronaldo = next(p for p in data.PLAYERS if p["name"] == "كريستيانو رونالدو")
+    bd_m = _ballon_dor_count(messi)
+    bd_r = _ballon_dor_count(ronaldo)
+    bd_max = max(n for _n, n, _y in data.BALLON_DOR_MOST)
+    bd_m_t = _bd_text(bd_m) + (" (الأكثر في التاريخ)" if bd_m == bd_max and bd_m > 0 else "")
+    bd_r_t = _bd_text(bd_r) + (" (الأكثر في التاريخ)" if bd_r == bd_max and bd_r > 0 else "")
+    note_block = f"📌 ملاحظة\n{_wrap(h['note'])}\n\n" if h.get("note") else ""
+    return (
+        "━━━ 🐐 ميسي 🆚 رونالدو ━━━\n\n"
+        "⚔️ المواجهات المباشرة\n\n"
+        "📅 إجمالي المباريات\n"
+        f"{h['matches']} مباراة\n\n"
+        "🏆 فوز ميسي\n"
+        f"{h['messi_wins']}\n\n"
+        "🏆 فوز رونالدو\n"
+        f"{h['ronaldo_wins']}\n\n"
+        "🤝 التعادل\n"
+        f"{h['draws']}\n\n"
+        "⚽ أهداف ميسي في المواجهات\n"
+        f"{h['messi_goals']}\n\n"
+        "⚽ أهداف رونالدو في المواجهات\n"
+        f"{h['ronaldo_goals']}\n\n"
+        "🎯 تمريرات ميسي الحاسمة في المواجهات\n"
+        f"{h['messi_assists']}\n\n"
+        "🎯 تمريرات رونالدو الحاسمة في المواجهات\n"
+        f"{h['ronaldo_assists']}\n\n"
+        "💥 أكبر فوز\n"
+        f"{h['biggest_win']}\n"
+        f"{h['biggest_win_date']}\n\n"
+        "🕐 آخر لقاء\n"
+        f"{h['last_meeting']}\n"
+        f"{h['last_meeting_date']}\n\n"
+        f"{note_block}"
+        "━━━ ⚖️ مقارنة المسيرة ━━━\n\n"
+        "⚽ الأهداف في المسيرة\n"
+        f"▸ ميسي: {_wrap(messi['goals'], width=52, indent='  ')}\n"
+        f"▸ رونالدو: {_wrap(ronaldo['goals'], width=52, indent='  ')}\n\n"
+        "🎯 التمريرات الحاسمة\n"
+        f"▸ ميسي: {messi.get('assists') or 'غير مسجلة'}\n"
+        f"▸ رونالدو: {ronaldo.get('assists') or 'غير مسجلة'}\n\n"
+        "🏆 إجمالي البطولات\n"
+        f"▸ ميسي: {_trophies_text(messi)}\n"
+        f"▸ رونالدو: {_trophies_text(ronaldo)}\n\n"
+        "🥇 الكرة الذهبية\n"
+        f"▸ ميسي: {bd_m_t}\n"
+        f"▸ رونالدو: {bd_r_t}\n\n"
+        "🏅 رجل المباراة\n"
+        f"▸ ميسي: {messi.get('motm')} مرة\n"
+        f"▸ رونالدو: {ronaldo.get('motm')} مرة\n\n"
+        "📅 الأرقام حتى ديسمبر 2026"
+    )
+
+
+MESSI_RONALDO_CARD = _messi_ronaldo_card()
+
+
+async def messi_ronaldo_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /messironaldo — بطاقة ميسي ضد رونالدو.
+    ملاحظة: أسماء أوامر تليجرام لا تقبل الشرطة (-)؛
+    الأمر الصحيح /messironaldo مش /messi-ronaldo."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await _reply(update.message, MESSI_RONALDO_CARD, reply_markup=back_markup())
+
+
 async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     # الرد الفوري على الضغطة أول شيء — عشان الزرار يحس إنه لحظي.
@@ -1662,9 +2363,7 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await _edit(query, _today_text(),
                         InlineKeyboardMarkup([_back_row("menu")]))
         elif cb == "howsearch":
-            await _edit(query,
-                "🔍 للبحث اكتب في الشات:\n/search + الاسم اللي بتدور عليه\n\nمثال:\n/search صلاح\n/search ميسي\n/search ريال مدريد\n/search كأس العالم 2022",
-                back_markup())
+            await _edit(query, HOWSEARCH_TEXT, howsearch_markup())
         elif cb == "compare":
             context.user_data["awaiting_compare"] = True
             await _edit(query, COMPARE_PROMPT, back_markup())
@@ -1686,6 +2385,65 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
             name = cb.split(":", 1)[1]
             await _edit(query, LEADERS_CARDS[name],
                         InlineKeyboardMarkup([_back_row("leaders")]))
+
+        elif cb == "dreamxi":
+            await _edit(query, DREAM_XI_TEXT,
+                        InlineKeyboardMarkup([_back_row("cat:records")]))
+        elif cb == "alltime":
+            await _edit(query, ALLTIME_TEXT,
+                        InlineKeyboardMarkup([_back_row("leaders")]))
+        elif cb == "ntopscorers":
+            await _edit(query, NTOPSCORERS_TEXT,
+                        InlineKeyboardMarkup([_back_row("tr")]))
+        elif cb == "transfers":
+            await _edit(query, TRANSFERS_CARD,
+                        InlineKeyboardMarkup([_back_row("cat:records")]))
+        elif cb == "playeroftheday":
+            await _edit(query, _player_of_the_day_text(),
+                        InlineKeyboardMarkup([_back_row("menu")]))
+        elif cb == "randomplayer":
+            p = random.choice(data.PLAYERS)
+            back = f"leg:{context.user_data.get('leg_page', 0)}"
+            kb = [[InlineKeyboardButton("🎲 لاعب عشوائي تاني",
+                                        callback_data="randomplayer")],
+                  _back_row(back)]
+            await _edit(query, _player_card(p), InlineKeyboardMarkup(kb))
+        elif cb == "filterpos":
+            await _edit(query, POS_LIST_TEXT, filter_pos_markup())
+        elif cb.startswith("filterpos:"):
+            parts = cb.split(":")
+            cat = parts[1]
+            page = int(parts[2]) if len(parts) > 2 else 0
+            text, markup = _filter_screen("pos", cat, page)
+            await _edit(query, text, markup)
+        elif cb == "filternat":
+            await _edit(query, NAT_LIST_TEXT, filter_nat_markup())
+        elif cb.startswith("filternat:"):
+            parts = cb.split(":")
+            nat = parts[1]
+            page = int(parts[2]) if len(parts) > 2 else 0
+            text, markup = _filter_screen("nat", nat, page)
+            await _edit(query, text, markup)
+        elif cb == "myfavs":
+            await _edit(query, _favs_text(query.from_user),
+                        _favs_markup(query.from_user))
+        elif cb == "favadd":
+            context.user_data["awaiting_fav"] = True
+            await _edit(query, FAV_ADD_PROMPT, back_markup())
+        elif cb == "favclear":
+            if query.from_user is not None:
+                _touch_user(query.from_user)
+                rec = USERS.get(str(query.from_user.id))
+                if rec is not None:
+                    rec["favs"] = []
+                    _save_users(USERS)
+            await _edit(query, FAV_CLEARED_TEXT,
+                        _favs_markup(query.from_user))
+        elif cb == "decorated":
+            await _edit(query, DECORATED_CARD,
+                        InlineKeyboardMarkup([_back_row("cat:records")]))
+        elif cb == "messironaldo":
+            await _edit(query, MESSI_RONALDO_CARD, back_markup())
 
         # --- التصنيفات الرئيسية ---
         elif cb == "cat:tour":
@@ -1887,6 +2645,14 @@ async def unknown_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await _reply(update.message, _do_compare_clubs(text), reply_markup=back_markup())
         return
 
+    if context.user_data.pop("awaiting_fav", False):
+        if update.effective_user is not None:
+            _touch_user(update.effective_user)
+            await _reply(update.message,
+                         _do_add_fav(update.effective_user, text),
+                         reply_markup=back_markup())
+        return
+
     if context.user_data.pop("awaiting_compare_nations", False):
         if update.effective_user is not None:
             _touch_user(update.effective_user)
@@ -1949,6 +2715,18 @@ def main():
     app.add_handler(CommandHandler("comparenations", compare_nations_cmd))
     app.add_handler(CommandHandler("h2h", h2h_cmd))
     app.add_handler(CommandHandler("leaders", leaders_cmd))
+    app.add_handler(CommandHandler("dreamxi", dreamxi_cmd))
+    app.add_handler(CommandHandler("alltime", alltime_cmd))
+    app.add_handler(CommandHandler("ntopscorers", ntopscorers_cmd))
+    app.add_handler(CommandHandler("transfers", transfers_cmd))
+    app.add_handler(CommandHandler("playeroftheday", playeroftheday_cmd))
+    app.add_handler(CommandHandler("randomplayer", randomplayer_cmd))
+    app.add_handler(CommandHandler("position", position_cmd))
+    app.add_handler(CommandHandler("nationality", nationality_cmd))
+    app.add_handler(CommandHandler("fav", fav_cmd))
+    app.add_handler(CommandHandler("myfavs", myfavs_cmd))
+    app.add_handler(CommandHandler("decorated", decorated_cmd))
+    app.add_handler(CommandHandler("messironaldo", messi_ronaldo_cmd))
     app.add_handler(CallbackQueryHandler(on_button))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, unknown_text))
     logger.info("موسوعة الكورة شغالة")

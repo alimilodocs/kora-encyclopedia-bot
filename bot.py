@@ -1405,6 +1405,16 @@ def _compare_clubs_card(c1: dict, c2: dict) -> str:
             return "غير مسجلة"
         return _trophies_word(n)
 
+    def _others(c1: dict, c2: dict) -> str:
+        """سطر لكل نادٍ عنده ألقاب خارج الفئات الكبرى الثلاث
+        (إقليمية/عربية/قديمة) — بيظهر بس لو العدد أكبر من صفر."""
+        out = []
+        for c in (c1, c2):
+            n = c.get("other_titles") or 0
+            if n > 0:
+                out.append(f"▸ {c['name']}: منها بطولات إقليمية/عربية/قديمة: {_trophies_word(n)}")
+        return ("\n".join(out) + "\n") if out else ""
+
     n1, n2 = c1["name"], c2["name"]
     return (
         "━━━ ⚖️ مقارنة أندية ━━━\n\n"
@@ -1424,9 +1434,11 @@ def _compare_clubs_card(c1: dict, c2: dict) -> str:
         "🌍 البطولات القارية\n"
         f"▸ {n1}: {_continental(c1)}\n"
         f"▸ {n2}: {_continental(c2)}\n\n"
-        "🏆 إجمالي البطولات\n"
+        "🏆 إجمالي كل البطولات الرسمية\n"
         f"▸ {n1}: {_total(c1)}\n"
-        f"▸ {n2}: {_total(c2)}\n\n"
+        f"▸ {n2}: {_total(c2)}\n"
+        f"{_others(c1, c2)}"
+        "\n"
         "⚽ الهداف التاريخي\n"
         f"▸ {n1}: {c1.get('top_scorer') or 'غير مسجلة'}\n"
         f"▸ {n2}: {c2.get('top_scorer') or 'غير مسجلة'}\n\n"

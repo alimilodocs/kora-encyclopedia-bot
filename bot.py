@@ -313,6 +313,8 @@ def _h2h_card(r: dict) -> str:
     إجمالي موثوق منشور."""
     def _goals(n):
         return str(n) if n is not None else "غير مسجلة في المصادر"
+    def _assister(a):
+        return a if a is not None else "غير مسجلة في المصادر"
     note_block = f"📌 ملاحظة\n{r['note']}\n\n" if r.get("note") else ""
     return (
         f"━━━ ⚔️ {r['name']} ━━━\n\n"
@@ -338,6 +340,10 @@ def _h2h_card(r: dict) -> str:
         "🌟 أشهر مباراة\n"
         f"{r['famous']}\n"
         f"{r['famous_note']}\n\n"
+        "🎯 الهداف التاريخي للمواجهة\n"
+        f"{r['top_scorer']}\n\n"
+        "🎨 أكثر صانع أهداف في المواجهة\n"
+        f"{_assister(r['top_assister'])}\n\n"
         f"{note_block}"
         "📅 الأرقام حتى 6 ديسمبر 2026"
     )

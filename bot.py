@@ -994,7 +994,8 @@ def _compare_card(p1: dict, p2: dict) -> str:
         f"• {s2}: {p2['titles']}\n\n"
         "📌 الحالة\n"
         f"• {s1}: {st1}\n"
-        f"• {s2}: {st2}"
+        f"• {s2}: {st2}\n\n"
+        "📅 الأرقام حتى ديسمبر 2026"
     )
 
 

@@ -177,6 +177,44 @@ def _split_list(s: str) -> list:
     return items
 
 
+def _plural_ar(n: int, one: str, two: str, few: str, many: str) -> str:
+    """صيغة العدد بالعربي: 1 واحدة / 2 اثنتان / 3-10 جمع قلة / 11+ مفرد."""
+    if n == 1:
+        return one
+    if n == 2:
+        return two
+    if 3 <= n <= 10:
+        return f"{n} {few}"
+    return f"{n} {many}"
+
+
+def _trophies_text(p: dict) -> str:
+    n = p.get("trophies")
+    if n is None:
+        return "غير محدد"
+    return _plural_ar(n, "بطولة واحدة", "بطولتان", "بطولات", "بطولة")
+
+
+def _motm_text(p: dict) -> str:
+    n = p.get("motm")
+    if n is None:
+        return "غير مسجلة"
+    note = p.get("motm_note")
+    txt = _plural_ar(n, "مرة واحدة", "مرتان", "مرات", "مرة")
+    return f"{txt} ({note})" if note else txt
+
+
+def _awards_highlight(p: dict) -> str:
+    """سطر مختصر للجوائز في المقارنة: العدد + أبرز جائزة (بدون السنوات)."""
+    awards = p.get("awards") or []
+    if not awards:
+        return "لا توجد جوائز فردية كبرى مسجلة"
+    top = re.sub(r"\s*\([^)]*\)\s*$", "", awards[0]).strip()
+    n = len(awards)
+    count = _plural_ar(n, "جائزة واحدة", "جائزتان", "جوائز", "جائزة")
+    return f"{count} — أبرزها {top}"
+
+
 # ------------------------------------------------- بناء كل النصوص مرة واحدة
 def _player_card(p: dict) -> str:
     status = f"اعتزل {p['retired']}" if p["retired"] else "ما زال يلعب"
@@ -187,13 +225,39 @@ def _player_card(p: dict) -> str:
     )
     clubs = "\n".join(f"• {c}" for c in _split_list(p["clubs"]))
     titles = "\n".join(f"• {t}" for t in _split_list(p["titles"]))
+    awards = p.get("awards") or []
+    awards_block = (
+        "🎖️ الجوائز الفردية\n"
+        + "\n".join(f"• {a}" for a in awards)
+        if awards
+        else "🎖️ الجوائز الفردية\nلا توجد جوائز فردية كبرى مسجلة"
+    )
+    born = p.get("dob")
+    age = p.get("age")
+    died = p.get("died")
+    if born and age is not None:
+        if died:
+            born_block = f"🎂 تاريخ الميلاد\n{born} — توفي {died} (عاش {age} سنة)\n\n"
+        else:
+            born_block = f"🎂 تاريخ الميلاد\n{born} ({age} سنة)\n\n"
+    else:
+        born_block = ""
+    height = p.get("height")
+    height_block = f"📏 الطول\n{height}\n\n" if height else ""
     return (
         f"⭐ {p['name']} — {p['nat']}\n\n"
         f"📍 المركز\n{p['pos']}\n\n"
         f"📌 الحالة\n{status}\n\n"
+        f"{born_block}"
+        f"{height_block}"
         f"{goals_block}\n\n"
+        f"👟 المباريات\n{p.get('apps') or 'غير مسجلة'}\n\n"
+        f"🎯 التمريرات الحاسمة\n{p.get('assists') or 'غير مسجلة'}\n\n"
+        f"🏅 رجل المباراة\n{_motm_text(p)}\n\n"
+        f"🏆 إجمالي البطولات\n{_trophies_text(p)}\n\n"
         f"🏟️ الأندية\n{clubs}\n\n"
         f"🏆 البطولات\n{titles}\n\n"
+        f"{awards_block}\n\n"
         f"—\n"
         f"{p['bio']}"
     )
@@ -1001,6 +1065,16 @@ def _compare_card(p1: dict, p2: dict) -> str:
         items = _split_list(p[field])
         return f"▸ {s}:\n" + "\n".join(f"  • {it}" for it in items)
 
+    # صف رجل المباراة يظهر بس لو الرقم مسجل عند اللاعبين الاتنين.
+    if p1.get("motm") is not None and p2.get("motm") is not None:
+        motm_block = (
+            "🏅 رجل المباراة\n"
+            f"▸ {s1}: {_motm_text(p1)}\n"
+            f"▸ {s2}: {_motm_text(p2)}\n\n"
+        )
+    else:
+        motm_block = ""
+
     return (
         "━━━ ⚖️ مقارنة لاعبين ━━━\n\n"
         f"⭐ {p1['name']} 🆚 {p2['name']}\n\n"
@@ -1013,6 +1087,16 @@ def _compare_card(p1: dict, p2: dict) -> str:
         "⚽ الأهداف في المسيرة\n"
         f"▸ {s1}: {p1['goals']}\n"
         f"▸ {s2}: {p2['goals']}\n\n"
+        "👟 المباريات\n"
+        f"▸ {s1}: {p1.get('apps') or 'غير مسجلة'}\n"
+        f"▸ {s2}: {p2.get('apps') or 'غير مسجلة'}\n\n"
+        "🎯 التمريرات الحاسمة\n"
+        f"▸ {s1}: {p1.get('assists') or 'غير مسجلة'}\n"
+        f"▸ {s2}: {p2.get('assists') or 'غير مسجلة'}\n\n"
+        "🎖️ الجوائز الفردية\n"
+        f"▸ {s1}: {_awards_highlight(p1)}\n"
+        f"▸ {s2}: {_awards_highlight(p2)}\n\n"
+        f"{motm_block}"
         "🥇 الكرة الذهبية\n"
         f"▸ {s1}: {bd1_t}\n"
         f"▸ {s2}: {bd2_t}\n\n"

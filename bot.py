@@ -308,27 +308,29 @@ def back_markup() -> InlineKeyboardMarkup:
 
 # ------------------------------------------------------------------ شاشات
 START_TEXT = (
-    "⚽ موسوعة الكورة\n"
-    "موسوعة كروية كاملة بالعربي — بطولات، لاعبين، أندية، وأرقام قياسية.\n"
-    "👑 البوت ده بتاع علي — هو اللي عامله.\n"
-  "اختار من القائمة:"
+    "━━━ ⚽ موسوعة الكورة ━━━\n\n"
+    "موسوعة كروية كاملة بالعربي —\n"
+    "بطولات، لاعبين، أندية، وأرقام قياسية.\n\n"
+    "👑 من إعداد علي إبراهيم\n\n"
+    "━━━━━━━━━━━━━━━━━\n"
+    "👇 اختار من القائمة:"
 )
 
 HELP_TEXT = (
-    "❓ موسوعة الكورة — مساعدة سريعة\n\n"
+    "━━━ ❓ مساعدة سريعة ━━━\n\n"
     "اكتب /start عشان تفتح القائمة الرئيسية وتختار منها.\n"
     "أو ابحث على طول: /search الاسم (مثال: /search صلاح)"
 )
 
-TOUR_MENU_TEXT = "🏆 بطولات — اختار البطولة:"
-CLUBS_MENU_TEXT = "🏟️ أندية ومدربين — اختار:"
-EGYPT_MENU_TEXT = "🇪🇬 الكورة المصرية — اختار:"
-RECORDS_MENU_TEXT = "📊 أرقام ومعلومة — اختار:"
-WC_MENU_TEXT = "🏆 كأس العالم — اختار:"
-UCL_MENU_TEXT = "⭐ دوري أبطال أوروبا — اختار:"
-BD_MENU_TEXT = "🥇 الكرة الذهبية — اختار:"
-LEAGUES_MENU_TEXT = "🌍 الدوريات الكبرى — اختار الدوري:"
-TR_MENU_TEXT = "🏅 بطولات المنتخبات — اختار البطولة:"
+TOUR_MENU_TEXT = "━━━ 🏆 بطولات ━━━\nاختار البطولة من تحت 👇"
+CLUBS_MENU_TEXT = "━━━ 🏟️ أندية ومدربين ━━━\nاختار من تحت 👇"
+EGYPT_MENU_TEXT = "━━━ 🇪🇬 الكورة المصرية ━━━\nاختار من تحت 👇"
+RECORDS_MENU_TEXT = "━━━ 📊 أرقام ومعلومة ━━━\nاختار من تحت 👇"
+WC_MENU_TEXT = "━━━ 🏆 كأس العالم ━━━\nاختار من تحت 👇"
+UCL_MENU_TEXT = "━━━ ⭐ دوري أبطال أوروبا ━━━\nاختار من تحت 👇"
+BD_MENU_TEXT = "━━━ 🥇 الكرة الذهبية ━━━\nاختار من تحت 👇"
+LEAGUES_MENU_TEXT = "━━━ 🌍 الدوريات الكبرى ━━━\nاختار الدوري من تحت 👇"
+TR_MENU_TEXT = "━━━ 🏅 بطولات المنتخبات ━━━\nاختار البطولة من تحت 👇"
 
 
 def tour_menu_markup():
@@ -336,7 +338,7 @@ def tour_menu_markup():
         [InlineKeyboardButton("🏆 كأس العالم", callback_data="wc"),
          InlineKeyboardButton("⭐ دوري الأبطال", callback_data="ucl")],
         [InlineKeyboardButton("🥇 الكرة الذهبية", callback_data="bd"),
-         InlineKeyboardButton("🏅 منتخبات: إفريقيا/كوبا/يورو", callback_data="tr")],
+         InlineKeyboardButton("🏅 بطولات المنتخبات", callback_data="tr")],
         [InlineKeyboardButton("🌍 الدوريات الكبرى", callback_data="lg")],
         _back_row("menu"),
     ])
@@ -373,13 +375,13 @@ def tr_menu_markup():
     return InlineKeyboardMarkup([
         [InlineKeyboardButton("🏆 كأس أمم إفريقيا", callback_data="tr:afcon"),
          InlineKeyboardButton("🏆 كوبا أمريكا", callback_data="tr:copa")],
-        [InlineKeyboardButton("🏆 اليورو", callback_data="tr:euro")],
+        [InlineKeyboardButton("🏆 كأس أمم أوروبا", callback_data="tr:euro")],
         _back_row("cat:tour"),
     ])
 
 
 def leagues_menu_markup():
-    kb = [[InlineKeyboardButton(name, callback_data=f"lg:{name}")]
+    kb = [[InlineKeyboardButton(f"⚽ {name}", callback_data=f"lg:{name}")]
           for name in data.LEAGUES]
     kb.append(_back_row("cat:tour"))
     return InlineKeyboardMarkup(kb)
@@ -456,17 +458,23 @@ def clubs_markup(page: int, ctx=None):
 
 def players_text(page: int) -> str:
     total = (len(data.PLAYERS) + PER_PAGE - 1) // PER_PAGE
-    return f"⭐ أساطير الكورة — اختار لاعب\n— صفحة {page + 1} من {total}"
+    return (f"━━━ ⭐ أساطير الكورة ━━━\n"
+            f"اختار لاعب من تحت 👇\n"
+            f"— صفحة {page + 1} من {total}")
 
 
 def coaches_text(page: int) -> str:
     total = (len(data.COACHES) + PER_PAGE - 1) // PER_PAGE
-    return f"👔 أشهر المدربين — اختار مدرب\n— صفحة {page + 1} من {total}"
+    return (f"━━━ 👔 أشهر المدربين ━━━\n"
+            f"اختار مدرب من تحت 👇\n"
+            f"— صفحة {page + 1} من {total}")
 
 
 def clubs_text(page: int) -> str:
     total = (len(data.CLUBS) + PER_PAGE - 1) // PER_PAGE
-    return f"🏟️ أكبر الأندية — اختار نادٍ\n— صفحة {page + 1} من {total}"
+    return (f"━━━ 🏟️ أكبر الأندية ━━━\n"
+            f"اختار نادٍ من تحت 👇\n"
+            f"— صفحة {page + 1} من {total}")
 
 
 def league_screen(name: str, page: int = 0):
@@ -474,7 +482,7 @@ def league_screen(name: str, page: int = 0):
     lg = data.LEAGUES[name]
     pages = LEAGUE_PAGES[name]
     text = (
-        f"🌍 {name}\n"
+        f"━━━ 🌍 {name} ━━━\n"
         f"⚽ الهداف التاريخي: {lg['top_scorer']}\n\n"
         f"{pages[page]}"
     )

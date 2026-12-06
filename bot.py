@@ -15,6 +15,7 @@ python-telegram-bot v21+ — التوكن من متغير البيئة BOT_TOKEN
   و/start بتبعت الترحيب + القائمة الرئيسية بأزرارها،
   ومفيش أي لوحة أزرار ثابتة تحت في الشات.
 """
+import difflib
 import json
 import logging
 import os
@@ -365,6 +366,7 @@ def main_menu_markup() -> InlineKeyboardMarkup:
         [InlineKeyboardButton("📊 أرقام ومعلومة", callback_data="cat:records"),
          InlineKeyboardButton("🔍 بحث", callback_data="howsearch")],
         [InlineKeyboardButton("⚽ معلومة اليوم", callback_data="today")],
+        [InlineKeyboardButton("⚖️ مقارنة لاعبين", callback_data="compare")],
         [InlineKeyboardButton("❓ مساعدة", callback_data="help")],
     ]
     return InlineKeyboardMarkup(kb)
@@ -387,7 +389,8 @@ START_TEXT = (
 HELP_TEXT = (
     "━━━ ❓ مساعدة سريعة ━━━\n\n"
     "اكتب /start عشان تفتح القائمة الرئيسية وتختار منها.\n"
-    "أو ابحث على طول: /search الاسم (مثال: /search صلاح)"
+    "أو ابحث على طول: /search الاسم (مثال: /search صلاح)\n"
+    "أو قارن بين لاعبين: /compare ميسي ضد رونالدو"
 )
 
 TOUR_MENU_TEXT = "━━━ 🏆 بطولات ━━━\nاختار البطولة من تحت 👇"
@@ -832,6 +835,207 @@ async def howsearch(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
+# ------------------------------------------------------------------ مقارنة لاعبين
+COMPARE_PROMPT = (
+    "━━━ ⚖️ مقارنة لاعبين ━━━\n\n"
+    "اكتب اسمين بالشكل ده:\n"
+    "ميسي ضد رونالدو\n\n"
+    "مثال تاني:\n"
+    "صلاح ضد أبو تريكة"
+)
+
+
+def _split_compare_input(text: str):
+    """قسّم نص المقارنة لاسمين — الفاصل: ضد / مقابل / vs / × / ، / ,."""
+    parts = re.split(
+        r"\s*(?:ضد|مقابل|×|،|,)\s*|\s+(?:vs|x)\s+",
+        text.strip(), flags=re.IGNORECASE,
+    )
+    parts = [p.strip() for p in parts if p.strip()]
+    if len(parts) != 2:
+        return None
+    return parts[0], parts[1]
+
+
+def _find_player(q: str):
+    """لاقي لاعب بالاسم أو الكنية — نفس منطق البحث:
+    تطابق تام أولًا، بعدين تطابق جزئي بترتيب الموسوعة."""
+    qn = normalize(q)
+    if not qn:
+        return None
+    for p in data.PLAYERS:
+        names = [p["name"]] + p.get("aliases", [])
+        if any(normalize(n) == qn for n in names):
+            return p
+    for p in data.PLAYERS:
+        names = [p["name"]] + p.get("aliases", [])
+        if any(qn in normalize(n) or normalize(n) in qn for n in names):
+            return p
+    return None
+
+
+def _suggest_players(q: str, limit: int = 5):
+    """أقرب أسماء لاعبين لنص مش موجود — للاقتراح بدل الفشل الصامت."""
+    qn = normalize(q)
+    if not qn:
+        return []
+    pool = []
+    for p in data.PLAYERS:
+        for n in [p["name"]] + p.get("aliases", []):
+            pool.append((normalize(n), p["name"]))
+    labels = [lbl for lbl, _ in pool]
+    out = []
+    for lbl in difflib.get_close_matches(qn, labels, n=limit * 2, cutoff=0.4):
+        name = next(nm for l2, nm in pool if l2 == lbl)
+        if name not in out:
+            out.append(name)
+        if len(out) >= limit:
+            return out
+    words = [w for w in qn.split() if len(w) > 2]
+    for p in data.PLAYERS:
+        pn = normalize(p["name"])
+        if any(w in pn for w in words) and p["name"] not in out:
+            out.append(p["name"])
+        if len(out) >= limit:
+            break
+    return out[:limit]
+
+
+_BD_MOST = {normalize(name): n for name, n, _y in data.BALLON_DOR_MOST}
+
+
+def _ballon_dor_count(p: dict) -> int:
+    """عدد مرات الفوز بالكرة الذهبية — من قائمة الأكثر فوزًا أولًا،
+    بعدين عدّ من قائمة الفائزين بمطابقة الاسم الكامل
+    (بعد حذف اسم البلد اللي بين قوسين زي «رونالدو (البرازيل)»)."""
+    pn = normalize(p["name"])
+    if pn in _BD_MOST:
+        return _BD_MOST[pn]
+    for alias in p.get("aliases", []):
+        if normalize(alias) in _BD_MOST:
+            return _BD_MOST[normalize(alias)]
+    count = 0
+    for _y, winner, _c in data.BALLON_DOR:
+        w = re.sub(r"\s*\([^)]*\)\s*$", "", normalize(winner)).strip()
+        if w == pn:
+            count += 1
+            continue
+        # «رونالدو (البرازيل)» = رونالدو نازاريو: الاسم المختصر
+        # هو أول كلمة من الاسم الكامل أو من الكنية.
+        first_words = [pn.split()[0]] + [
+            normalize(a).split()[0] for a in p.get("aliases", []) if normalize(a)
+        ]
+        if w and w in first_words:
+            count += 1
+    return count
+
+
+def _world_cup_years(p: dict):
+    """سنوات الفوز بكأس العالم من حقل البطولات."""
+    titles = p["titles"]
+    years = re.findall(r"كأس العالم\s*(\d{4})", titles)
+    if not years:
+        m = re.search(r"كأس العالم[^،\n]*\(([^)]*)\)", titles)
+        if m:
+            years = re.findall(r"(\d{4})", m.group(1))
+    return years
+
+
+def _short_name(p: dict) -> str:
+    aliases = p.get("aliases") or []
+    return aliases[0] if aliases else p["name"].split()[0]
+
+
+def _bd_text(n: int) -> str:
+    if n == 0:
+        return "لم يفز بها"
+    if n == 1:
+        return "مرة واحدة"
+    if n == 2:
+        return "مرتان"
+    return f"{n} مرات"
+
+
+def _compare_card(p1: dict, p2: dict) -> str:
+    """بطاقة مقارنة واحدة جنب بعض — كل الحقول كاملة من غير قص."""
+    s1, s2 = _short_name(p1), _short_name(p2)
+    bd1, bd2 = _ballon_dor_count(p1), _ballon_dor_count(p2)
+    wc1, wc2 = _world_cup_years(p1), _world_cup_years(p2)
+    bd_max = max(n for _n, n, _y in data.BALLON_DOR_MOST)
+    bd1_t = _bd_text(bd1) + (" (الأكثر في التاريخ)" if bd1 == bd_max and bd1 > 0 else "")
+    bd2_t = _bd_text(bd2) + (" (الأكثر في التاريخ)" if bd2 == bd_max and bd2 > 0 else "")
+    wc1_t = "بطل " + "، ".join(wc1) if wc1 else "لم يفز بها"
+    wc2_t = "بطل " + "، ".join(wc2) if wc2 else "لم يفز بها"
+    st1 = f"اعتزل {p1['retired']}" if p1["retired"] else "ما زال يلعب"
+    st2 = f"اعتزل {p2['retired']}" if p2["retired"] else "ما زال يلعب"
+    return (
+        "━━━ ⚖️ مقارنة لاعبين ━━━\n\n"
+        f"⭐ {p1['name']} 🆚 {p2['name']}\n\n"
+        "📍 المركز\n"
+        f"• {s1}: {p1['pos']}\n"
+        f"• {s2}: {p2['pos']}\n\n"
+        "🌍 الجنسية\n"
+        f"• {s1}: {p1['nat']}\n"
+        f"• {s2}: {p2['nat']}\n\n"
+        "⚽ الأهداف في المسيرة\n"
+        f"• {s1}: {p1['goals']}\n"
+        f"• {s2}: {p2['goals']}\n\n"
+        "🥇 الكرة الذهبية\n"
+        f"• {s1}: {bd1_t}\n"
+        f"• {s2}: {bd2_t}\n\n"
+        "🏆 كأس العالم\n"
+        f"• {s1}: {wc1_t}\n"
+        f"• {s2}: {wc2_t}\n\n"
+        "🏟️ الأندية\n"
+        f"• {s1}: {p1['clubs']}\n"
+        f"• {s2}: {p2['clubs']}\n\n"
+        "🏆 أبرز البطولات\n"
+        f"• {s1}: {p1['titles']}\n"
+        f"• {s2}: {p2['titles']}\n\n"
+        "📌 الحالة\n"
+        f"• {s1}: {st1}\n"
+        f"• {s2}: {st2}"
+    )
+
+
+def _do_compare(text: str) -> str:
+    """نفّذ المقارنة من نص المستخدم — بيرجع بطاقة أو رسالة اقتراحات."""
+    parts = _split_compare_input(text)
+    if not parts:
+        return (
+            COMPARE_PROMPT
+            + "\n\nاكتب الاسمين بالشكل ده:\nميسي ضد رونالدو"
+        )
+    q1, q2 = parts
+    p1, p2 = _find_player(q1), _find_player(q2)
+    if p1 is not None and p2 is not None:
+        return _compare_card(p1, p2)
+    lines = []
+    for q, p in ((q1, p1), (q2, p2)):
+        if p is None:
+            lines.append(f"😕 ملقيتش «{q}» في الموسوعة.")
+            sugg = _suggest_players(q)
+            if sugg:
+                lines.append("أقرب الأسماء:")
+                lines.extend(f"• {s}" for s in sugg)
+            lines.append("جرّب تاني بالاسم الصح، أو شوف اللاعبين من /start.")
+    found = p1 or p2
+    if found is not None:
+        lines.append(f"\n✅ لقيت «{found['name']}» — اكتب الاسم التاني صح وجرّب تاني.")
+    return "\n".join(lines)
+
+
+async def compare_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    query = " ".join(context.args) if context.args else ""
+    if not query:
+        context.user_data["awaiting_compare"] = True
+        await update.message.reply_text(COMPARE_PROMPT, reply_markup=back_markup())
+        return
+    await _reply(update.message, _do_compare(query), reply_markup=back_markup())
+
+
 # ------------------------------------------------------------------ الأزرار
 async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
@@ -853,6 +1057,9 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await _edit(query,
                 "🔍 للبحث اكتب في الشات:\n/search + الاسم اللي بتدور عليه\n\nمثال:\n/search صلاح\n/search ميسي\n/search ريال مدريد\n/search كأس العالم 2022",
                 back_markup())
+        elif cb == "compare":
+            context.user_data["awaiting_compare"] = True
+            await _edit(query, COMPARE_PROMPT, back_markup())
 
         # --- التصنيفات الرئيسية ---
         elif cb == "cat:tour":
@@ -1042,6 +1249,12 @@ async def unknown_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     غير كده رد توجيهي — اكتب /start للقائمة. مفيش لوحة أزرار ثابتة."""
     text = (update.message.text or "").strip()
 
+    if context.user_data.pop("awaiting_compare", False):
+        if update.effective_user is not None:
+            _touch_user(update.effective_user)
+        await _reply(update.message, _do_compare(text), reply_markup=back_markup())
+        return
+
     if context.user_data.pop("awaiting_search", False):
         results = search_all(text)
         if not results:
@@ -1093,6 +1306,7 @@ def main():
     app.add_handler(CommandHandler("records", records_cmd))
     app.add_handler(CommandHandler("random", random_cmd))
     app.add_handler(CommandHandler("search", search_cmd))
+    app.add_handler(CommandHandler("compare", compare_cmd))
     app.add_handler(CallbackQueryHandler(on_button))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, unknown_text))
     logger.info("موسوعة الكورة شغالة")

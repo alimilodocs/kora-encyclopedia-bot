@@ -607,7 +607,8 @@ def main_menu_markup() -> InlineKeyboardMarkup:
         [InlineKeyboardButton("⚖️ مقارنة لاعبين", callback_data="compare"),
          InlineKeyboardButton("⚖️ مقارنة أندية", callback_data="compareclubs")],
         [InlineKeyboardButton("🐐 ميسي 🆚 رونالدو", callback_data="messironaldo")],
-        [InlineKeyboardButton("⚖️ مقارنة منتخبات", callback_data="comparenations")],
+        [InlineKeyboardButton("⚖️ مقارنة منتخبات", callback_data="comparenations"),
+         InlineKeyboardButton("⚖️ مقارنة دوريات", callback_data="compareleagues")],
         [InlineKeyboardButton("⚔️ مواجهات مباشرة", callback_data="h2h")],
         [InlineKeyboardButton("🎯 هدافو الدوريات", callback_data="leaders")],
         [InlineKeyboardButton("⭐ مفضلتي", callback_data="myfavs")],
@@ -650,7 +651,17 @@ HELP_TEXT = (
     "أو ضيف لاعب أو نادي للمفضلة: /fav صلاح\n"
     "أو شوف مفضلتك: /myfavs\n"
     "أو شوف أكثر اللاعبين تتويجًا في التاريخ: /decorated\n"
-    "أو شوف ميسي ضد رونالدو بالتفصيل: /messironaldo"
+    "أو شوف ميسي ضد رونالدو بالتفصيل: /messironaldo\n"
+    "أو شوف أعياد ميلاد لاعبي الموسوعة النهاردة: /birthdays\n"
+    "أو شوف إيه اللي حصل في مثل هذا اليوم: /onthisday\n"
+    "أو قارن بين دوريين: /compareleagues الإنجليزي ضد الإسباني\n"
+    "أو شوف تشكيلة أفضل 11 لاعب لمنتخب: /ntxi البرازيل\n"
+    "أو شوف أطول سلسلة بلا هزيمة في التاريخ: /unbeaten\n"
+    "أو شوف أكبر نتائج في التاريخ: /bigwins\n"
+    "أو شوف عائلات الكورة (إخوات وأب وابنه): /families\n"
+    "أو شوف محطات في تاريخ الكورة: /history\n"
+    "أو شوف الأهلي في كاس العالم للأندية: /ahlywc\n"
+    "أو شوف كاس العالم 2026 بالتفصيل: /wc2026"
 )
 
 TOUR_MENU_TEXT = "━━━ 🏆 بطولات ━━━\nاختار البطولة من تحت 👇"
@@ -671,6 +682,7 @@ def tour_menu_markup():
         [InlineKeyboardButton("🥇 الكرة الذهبية", callback_data="bd"),
          InlineKeyboardButton("🏅 بطولات المنتخبات", callback_data="tr")],
         [InlineKeyboardButton("🌍 الدوريات الكبرى", callback_data="lg")],
+        [InlineKeyboardButton("📜 محطات في تاريخ الكورة", callback_data="history")],
         _back_row("menu"),
     ])
 
@@ -681,6 +693,7 @@ def wc_menu_markup():
          InlineKeyboardButton("🏆 الأكثر تتويجًا", callback_data="wc:titles")],
         [InlineKeyboardButton("⚽ الهدافون التاريخيون", callback_data="wc:scorers"),
          InlineKeyboardButton("📅 مونديال 2026", callback_data="wc:2026")],
+        [InlineKeyboardButton("🏆 مونديال 2026 بالتفصيل", callback_data="wc:2026detail")],
         _back_row("cat:tour"),
     ])
 
@@ -708,6 +721,7 @@ def tr_menu_markup():
          InlineKeyboardButton("🏆 كوبا أمريكا", callback_data="tr:copa")],
         [InlineKeyboardButton("🏆 كأس أمم أوروبا", callback_data="tr:euro")],
         [InlineKeyboardButton("⚽ هدافو المنتخبات", callback_data="ntopscorers")],
+        [InlineKeyboardButton("⭐ تشكيلة منتخب (أفضل 11)", callback_data="ntxi")],
         _back_row("cat:tour"),
     ])
 
@@ -734,6 +748,7 @@ def egypt_menu_markup():
         [InlineKeyboardButton("⚽ الهدافون التاريخيون", callback_data="eg:scorers"),
          InlineKeyboardButton("🔥 ديربي القاهرة", callback_data="eg:derby")],
         [InlineKeyboardButton("🌟 أساطير مصر", callback_data="eg:legends")],
+        [InlineKeyboardButton("🔴 الأهلي في مونديال الأندية", callback_data="eg:ahlywc")],
         _back_row("menu"),
     ])
 
@@ -746,6 +761,11 @@ def records_menu_markup():
         [InlineKeyboardButton("🌟 تشكيلة الأحلام", callback_data="dreamxi"),
          InlineKeyboardButton("💰 أغلى الصفقات", callback_data="transfers")],
         [InlineKeyboardButton("👑 أكثر اللاعبين تتويجًا", callback_data="decorated")],
+        [InlineKeyboardButton("🎂 أعياد ميلاد اليوم", callback_data="birthdays"),
+         InlineKeyboardButton("📅 في مثل هذا اليوم", callback_data="onthisday")],
+        [InlineKeyboardButton("🛡️ أطول سلسلة بلا هزيمة", callback_data="unbeaten"),
+         InlineKeyboardButton("💥 أكبر نتائج في التاريخ", callback_data="bigwins")],
+        [InlineKeyboardButton("👪 عائلات الكورة", callback_data="families")],
         _back_row("menu"),
     ])
 
@@ -2373,6 +2393,9 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         elif cb == "comparenations":
             context.user_data["awaiting_compare_nations"] = True
             await _edit(query, COMPARE_NATIONS_PROMPT, back_markup())
+        elif cb == "compareleagues":
+            context.user_data["awaiting_compare_leagues"] = True
+            await _edit(query, COMPARE_LEAGUES_PROMPT, back_markup())
         elif cb == "h2h":
             await _edit(query, H2H_LIST_TEXT, h2h_markup())
         elif cb.startswith("h2h:"):
@@ -2395,6 +2418,12 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         elif cb == "ntopscorers":
             await _edit(query, NTOPSCORERS_TEXT,
                         InlineKeyboardMarkup([_back_row("tr")]))
+        elif cb == "ntxi":
+            await _edit(query, NTXI_LIST_TEXT, ntxi_markup())
+        elif cb.startswith("ntxi:"):
+            name = cb.split(":", 1)[1]
+            await _edit(query, _ntxi_card(name),
+                        InlineKeyboardMarkup([_back_row("ntxi")]))
         elif cb == "transfers":
             await _edit(query, TRANSFERS_CARD,
                         InlineKeyboardMarkup([_back_row("cat:records")]))
@@ -2442,8 +2471,20 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         elif cb == "decorated":
             await _edit(query, DECORATED_CARD,
                         InlineKeyboardMarkup([_back_row("cat:records")]))
+        elif cb == "unbeaten":
+            await _edit(query, UNBEATEN_CARD,
+                        InlineKeyboardMarkup([_back_row("cat:records")]))
+        elif cb == "bigwins":
+            await _edit(query, BIGWINS_CARD,
+                        InlineKeyboardMarkup([_back_row("cat:records")]))
         elif cb == "messironaldo":
             await _edit(query, MESSI_RONALDO_CARD, back_markup())
+        elif cb == "families":
+            await _edit(query, FAMILIES_TEXT,
+                        InlineKeyboardMarkup([_back_row("cat:records")]))
+        elif cb == "history":
+            await _edit(query, HISTORY_TEXT,
+                        InlineKeyboardMarkup([_back_row("cat:tour")]))
 
         # --- التصنيفات الرئيسية ---
         elif cb == "cat:tour":
@@ -2476,6 +2517,9 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
                         InlineKeyboardMarkup([_back_row("wc")]))
         elif cb == "wc:2026":
             await _edit(query, WC_2026_TEXT,
+                        InlineKeyboardMarkup([_back_row("wc")]))
+        elif cb == "wc:2026detail":
+            await _edit(query, WC2026_DETAIL_TEXT,
                         InlineKeyboardMarkup([_back_row("wc")]))
 
         # --- دوري الأبطال ---
@@ -2606,6 +2650,9 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         elif cb == "eg:legends":
             await _edit(query, EG_LEGENDS_TEXT,
                         InlineKeyboardMarkup([_back_row("eg")]))
+        elif cb == "eg:ahlywc":
+            await _edit(query, AHLY_CWC_TEXT,
+                        InlineKeyboardMarkup([_back_row("eg")]))
 
         # --- أرقام ومعلومة ---
         elif cb == "top":
@@ -2620,6 +2667,12 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
             kb = [[InlineKeyboardButton("🎲 معلومة تانية", callback_data="random")],
                   _back_row("cat:records")]
             await _edit(query, fact, InlineKeyboardMarkup(kb))
+        elif cb == "birthdays":
+            await _edit(query, _birthdays_text(),
+                        InlineKeyboardMarkup([_back_row("cat:records")]))
+        elif cb == "onthisday":
+            await _edit(query, _onthisday_text(),
+                        InlineKeyboardMarkup([_back_row("cat:records")]))
     except Exception:
         logger.exception("خطأ أثناء معالجة زر %s", cb)
         try:
@@ -2659,6 +2712,19 @@ async def unknown_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await _reply(update.message, _do_compare_nations(text), reply_markup=back_markup())
         return
 
+    if context.user_data.pop("awaiting_compare_leagues", False):
+        if update.effective_user is not None:
+            _touch_user(update.effective_user)
+        await _reply(update.message, _do_compare_leagues(text), reply_markup=back_markup())
+        return
+
+    if context.user_data.pop("awaiting_ntxi", False):
+        if update.effective_user is not None:
+            _touch_user(update.effective_user)
+        await _reply(update.message, _do_ntxi(text),
+                     reply_markup=InlineKeyboardMarkup([_back_row("ntxi")]))
+        return
+
     if context.user_data.pop("awaiting_search", False):
         results = search_all(text)
         if not results:
@@ -2686,6 +2752,678 @@ async def unknown_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "أو ابحث بـ /search الاسم."
     )
 
+
+
+
+# --- surprise wave: dates ---
+# ------------------------------------------------------------------ أعياد ميلاد اليوم + في مثل هذا اليوم
+# تُدرَج في bot.py مباشرة قبل `def main():`.
+# نص عادي فقط، بدون parse_mode، وكل سطر ≤ 64 حرف تقريبًا (عبر _wrap).
+
+_AR_MONTHS = ("يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+              "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر")
+_AR_MONTH_NUM = {name: i + 1 for i, name in enumerate(_AR_MONTHS)}
+
+
+def _parse_dob(dob: str):
+    """حوّل تاريخ ميلاد عربي «24 يونيو 1987» إلى (يوم، شهر، سنة).
+    لو الصيغة مش زي المتوقع ارجع None بدل ما تخمّن."""
+    m = re.match(r"(\d+)\s+(\S+)\s+(\d+)$", (dob or "").strip())
+    if not m:
+        return None
+    month = _AR_MONTH_NUM.get(m.group(2))
+    if month is None:
+        return None
+    return int(m.group(1)), month, int(m.group(3))
+
+
+def _birthdays_text(d=None) -> str:
+    """بطاقة أعياد ميلاد اليوم: من PLAYERS اللي عيد ميلادهم النهاردة.
+    الأحياء: الاسم + السن اللي بيكملوه النهاردة (سنة اليوم − سنة الميلاد).
+    المتوفون: في قسم «ذكرى ميلاد» منفصل بس لو فيه حد منهم النهاردة.
+    حتمية بتاريخ اليوم، فكل المستخدمين يشوفوا نفس البطاقة."""
+    d = d or date.today()
+    lines = [
+        "━━━ 🎂 أعياد ميلاد اليوم ━━━",
+        "",
+        f"📅 {d.day} {_AR_MONTHS[d.month - 1]}",
+        "",
+    ]
+    alive, dead = [], []
+    for p in data.PLAYERS:
+        parsed = _parse_dob(p.get("dob"))
+        if parsed is None:
+            continue
+        day, month, year = parsed
+        if (day, month) != (d.day, d.month):
+            continue
+        if p.get("died"):
+            dead.append((p, year))
+        else:
+            alive.append((p, d.year - year))
+    if not alive and not dead:
+        lines.append("مفيش لاعب من الموسوعة عيد ميلاده النهاردة 🎂")
+        return "\n".join(lines)
+    if alive:
+        lines.append("🎉 عيد ميلاد سعيد!")
+        for p, turns in alive:
+            lines.append(f"• {p['name']} — بيكمل {turns} سنة")
+        lines.append("")
+    if dead:
+        lines.append("🕯️ ذكرى ميلاد:")
+        for p, year in dead:
+            lines.append(
+                f"• {p['name']} — مواليد {p['dob']} "
+                f"(كان هيكمل {d.year - year} سنة)")
+    return "\n".join(lines).rstrip()
+
+
+def _onthisday_text(d=None) -> str:
+    """بطاقة «في مثل هذا اليوم»: أحداث ON_THIS_DAY_EVENTS اللي
+    شهرها ويومها بيساووا النهاردة، مرتبة بالسنة من الأقدم للأحدث.
+    لو مفيش حدث النهاردة، البطاقة بتقول كده بصراحة."""
+    d = d or date.today()
+    lines = [
+        "━━━ 📅 في مثل هذا اليوم ━━━",
+        "",
+        f"📅 {d.day} {_AR_MONTHS[d.month - 1]}",
+        "",
+    ]
+    events = [e for e in data.ON_THIS_DAY_EVENTS
+              if e[0] == d.month and e[1] == d.day]
+    if not events:
+        lines.append("مفيش حدث مشهور في الموسوعة حصل في اليوم ده ⚽")
+        return "\n".join(lines)
+    for _m, _day, year, text in sorted(events, key=lambda e: e[2]):
+        lines.append(_wrap(f"• {year} — {text}", 64, indent="  "))
+        lines.append("")
+    return "\n".join(lines).rstrip()
+
+
+async def birthdays_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /birthdays — أعياد ميلاد لاعبي الموسوعة النهاردة."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(_birthdays_text(), reply_markup=back_markup())
+
+
+async def onthisday_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /onthisday — إيه اللي حصل في مثل هذا اليوم في الكورة."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(_onthisday_text(), reply_markup=back_markup())
+
+
+# --- surprise wave: compare ---
+# -*- coding: utf-8 -*-
+"""
+إضافات بوت — مقارنة الدوريات (/compareleagues) + تشكيلة حسب الجنسية (/ntxi).
+يُدرج هذا الكود في bot.py مباشرة قبل `def main():` كما هو.
+نفس تصميم /compare و/compareclubs: نفس _split_compare_input، ونفس منطق
+المطابقة (تام أولًا ثم جزئي) والاقتراحات (difflib + كلمات)، ونفس تدفق
+الـprompt لما الأمر يتكتب من غير أسماء.
+نص عادي فقط — مفيش parse_mode ولا HTML ولا Markdown.
+"""
+
+# ------------------------------------------------------- مقارنة الدوريات
+COMPARE_LEAGUES_PROMPT = (
+    "━━━ ⚖️ مقارنة دوريات ━━━\n\n"
+    "اكتب اسمين بالشكل ده:\n"
+    "الإنجليزي ضد الإسباني\n\n"
+    "مثال تاني:\n"
+    "المصري ضد السعودي"
+)
+
+
+def _find_league(q: str):
+    """لاقي دوري بالاسم أو الكنية — نفس منطق البحث:
+    تطابق تام أولًا، بعدين تطابق جزئي بترتيب الموسوعة."""
+    qn = normalize(q)
+    if not qn:
+        return None
+    for lg in data.LEAGUES_COMPARE:
+        names = [lg["name"]] + lg.get("aliases", [])
+        if any(normalize(n) == qn for n in names):
+            return lg
+    for lg in data.LEAGUES_COMPARE:
+        names = [lg["name"]] + lg.get("aliases", [])
+        if any(qn in normalize(n) or normalize(n) in qn for n in names):
+            return lg
+    return None
+
+
+def _suggest_leagues(q: str, limit: int = 5):
+    """أقرب أسماء دوريات لنص مش موجود — للاقتراح بدل الفشل الصامت."""
+    qn = normalize(q)
+    if not qn:
+        return []
+    pool = []
+    for lg in data.LEAGUES_COMPARE:
+        for n in [lg["name"]] + lg.get("aliases", []):
+            pool.append((normalize(n), lg["name"]))
+    labels = [lbl for lbl, _ in pool]
+    out = []
+    for lbl in difflib.get_close_matches(qn, labels, n=limit * 2, cutoff=0.4):
+        name = next(nm for l2, nm in pool if l2 == lbl)
+        if name not in out:
+            out.append(name)
+        if len(out) >= limit:
+            return out
+    words = [w for w in qn.split() if len(w) > 2]
+    for lg in data.LEAGUES_COMPARE:
+        ln = normalize(lg["name"])
+        if any(w in ln for w in words) and lg["name"] not in out:
+            out.append(lg["name"])
+        if len(out) >= limit:
+            break
+    return out[:limit]
+
+
+def _compare_leagues_card(l1: dict, l2: dict) -> str:
+    """بطاقة مقارنة دوريات — نفس ستايل مقارنة الأندية:
+    كل إحصائية في بلوك لوحدها، وكل دوري في سطر لوحده،
+    وسطر فاضي بين كل بلوك والتاني، والقيم الطويلة بتتلف
+    على سطور قصيرة (بحد أقصى ~64 حرف في السطر)."""
+    def _teams(lg: dict) -> str:
+        n = lg.get("teams")
+        if n is None:
+            return "غير مسجلة"
+        txt = _plural_ar(n, "فريق واحد", "فريقان", "فرق", "فريقًا")
+        note = lg.get("teams_note")
+        return txt + (f" ({note})" if note else "")
+
+    def _line(name: str, value: str) -> str:
+        one = f"▸ {name}: {value}"
+        if len(one) <= 64:
+            return one
+        return _wrap(one, 64, "    ")
+
+    n1, n2 = l1["name"], l2["name"]
+    return (
+        "━━━ ⚖️ مقارنة دوريات ━━━\n\n"
+        f"⭐ {n1} 🆚 {n2}\n\n"
+        "📅 سنة التأسيس\n"
+        f"▸ {n1}: {l1.get('founded') or 'غير مسجلة'}\n"
+        f"▸ {n2}: {l2.get('founded') or 'غير مسجلة'}\n\n"
+        "👥 عدد الفرق\n"
+        f"▸ {n1}: {_teams(l1)}\n"
+        f"▸ {n2}: {_teams(l2)}\n\n"
+        "🏆 الأكثر تتويجًا بالدوري\n"
+        f"{_line(n1, l1.get('most_titled') or 'غير مسجلة')}\n"
+        f"{_line(n2, l2.get('most_titled') or 'غير مسجلة')}\n\n"
+        "⚽ الهداف التاريخي للدوري\n"
+        f"{_line(n1, l1.get('top_scorer') or 'غير مسجلة')}\n"
+        f"{_line(n2, l2.get('top_scorer') or 'غير مسجلة')}\n\n"
+        "🥇 بطل موسم 2025-26\n"
+        f"▸ {n1}: {l1.get('champion_2526') or 'غير مسجلة'}\n"
+        f"▸ {n2}: {l2.get('champion_2526') or 'غير مسجلة'}\n\n"
+        "📅 الأرقام حتى ديسمبر 2026"
+    )
+
+
+def _do_compare_leagues(text: str) -> str:
+    """نفّذ المقارنة بين دوريين من نص المستخدم — بيرجع بطاقة أو رسالة اقتراحات."""
+    parts = _split_compare_input(text)
+    if not parts:
+        return (
+            COMPARE_LEAGUES_PROMPT
+            + "\n\nاكتب الاسمين بالشكل ده:\nالإنجليزي ضد الإسباني"
+        )
+    q1, q2 = parts
+    l1, l2 = _find_league(q1), _find_league(q2)
+    if l1 is not None and l2 is not None:
+        return _compare_leagues_card(l1, l2)
+    lines = []
+    for q, lg in ((q1, l1), (q2, l2)):
+        if lg is None:
+            lines.append(f"😕 ملقيتش «{q}» في الموسوعة.")
+            sugg = _suggest_leagues(q)
+            if sugg:
+                lines.append("أقرب الأسماء:")
+                lines.extend(f"• {s}" for s in sugg)
+            lines.append("جرّب تاني بالاسم الصح، أو شوف الدوريات من /start.")
+    found = l1 or l2
+    if found is not None:
+        lines.append(f"\n✅ لقيت «{found['name']}» — اكتب الاسم التاني صح وجرّب تاني.")
+    return "\n".join(lines)
+
+
+async def compare_leagues_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    query = " ".join(context.args) if context.args else ""
+    if not query:
+        context.user_data["awaiting_compare_leagues"] = True
+        await update.message.reply_text(COMPARE_LEAGUES_PROMPT, reply_markup=back_markup())
+        return
+    await _reply(update.message, _do_compare_leagues(query), reply_markup=back_markup())
+
+
+# ------------------------------------------------------- تشكيلة حسب الجنسية
+NTXI_LIST_TEXT = (
+    "━━━ ⭐ تشكيلة حسب الجنسية ━━━\n"
+    "أفضل 11 لاعب في تاريخ المنتخب — خطة 4-3-3\n"
+    "حسب اختيارات الموسوعة 👇\n\n"
+    "اختار المنتخب من تحت:"
+)
+
+
+def ntxi_markup() -> InlineKeyboardMarkup:
+    """أزرار المنتخبات العشرة (زرين في الصف) + رجوع."""
+    names = list(data.NT_XI)
+    kb = []
+    for i in range(0, len(names), 2):
+        row = [InlineKeyboardButton(
+            f"{data.NT_XI[names[i]]['flag']} {names[i]}",
+            callback_data=f"ntxi:{names[i]}")]
+        if i + 1 < len(names):
+            row.append(InlineKeyboardButton(
+                f"{data.NT_XI[names[i + 1]]['flag']} {names[i + 1]}",
+                callback_data=f"ntxi:{names[i + 1]}"))
+        kb.append(row)
+    kb.append(_back_row("tr"))
+    return InlineKeyboardMarkup(kb)
+
+
+def _ntxi_card(country: str) -> str:
+    """بطاقة تشكيلة منتخب — نفس ستايل تشكيلة الأحلام:
+    كل خط عنوانه + لاعبيه، سطر واحد لكل لاعب، وسطر فاضي بين الخطوط.
+    التشكيلة حسب اختيارات الموسوعة — ليست تشكيلة رسمية من الفيفا."""
+    entry = data.NT_XI[country]
+    lines = [
+        f"━━━ {entry['flag']} تشكيلة {country} ━━━",
+        "",
+        "أفضل 11 لاعب في تاريخ المنتخب — خطة 4-3-3",
+        "حسب اختيارات الموسوعة 👇",
+        "",
+    ]
+    current_line = None
+    for p in entry["players"]:
+        if p["line"] != current_line:
+            if current_line is not None:
+                lines.append("")
+            current_line = p["line"]
+            lines.append(f"{_LINE_ICONS.get(current_line, '⭐')} {current_line}")
+        lines.append(f"▸ {p['name']} — {p['pos']}")
+    lines += ["", "📅 التشكيلة حسب اختيارات الموسوعة — حتى ديسمبر 2026"]
+    return "\n".join(lines)
+
+
+def _find_ntxi_country(q: str):
+    """لاقي منتخب بالاسم أو الكنية — نفس منطق البحث:
+    تطابق تام أولًا، بعدين تطابق جزئي بترتيب الموسوعة."""
+    qn = normalize(q)
+    if not qn:
+        return None
+    for name, entry in data.NT_XI.items():
+        names = [name] + entry.get("aliases", [])
+        if any(normalize(n) == qn for n in names):
+            return name
+    for name, entry in data.NT_XI.items():
+        names = [name] + entry.get("aliases", [])
+        if any(qn in normalize(n) or normalize(n) in qn for n in names):
+            return name
+    return None
+
+
+def _suggest_ntxi_countries(q: str, limit: int = 5):
+    """أقرب أسماء منتخبات لنص مش موجود — للاقتراح بدل الفشل الصامت."""
+    qn = normalize(q)
+    if not qn:
+        return []
+    pool = []
+    for name, entry in data.NT_XI.items():
+        for n in [name] + entry.get("aliases", []):
+            pool.append((normalize(n), name))
+    labels = [lbl for lbl, _ in pool]
+    out = []
+    for lbl in difflib.get_close_matches(qn, labels, n=limit * 2, cutoff=0.4):
+        name = next(nm for l2, nm in pool if l2 == lbl)
+        if name not in out:
+            out.append(name)
+        if len(out) >= limit:
+            return out
+    words = [w for w in qn.split() if len(w) > 2]
+    for name in data.NT_XI:
+        nn = normalize(name)
+        if any(w in nn for w in words) and name not in out:
+            out.append(name)
+        if len(out) >= limit:
+            break
+    return out[:limit]
+
+
+def _do_ntxi(text: str) -> str:
+    """نفّذ عرض تشكيلة منتخب من نص المستخدم — بيرجع بطاقة أو رسالة اقتراحات."""
+    q = (text or "").strip()
+    if not q:
+        return NTXI_LIST_TEXT
+    country = _find_ntxi_country(q)
+    if country is not None:
+        return _ntxi_card(country)
+    lines = [f"😕 ملقيتش منتخب «{q}» في الموسوعة."]
+    sugg = _suggest_ntxi_countries(q)
+    if sugg:
+        lines.append("أقرب المنتخبات:")
+        lines.extend(f"• {s}" for s in sugg)
+    lines.append("المنتخبات المتاحة: البرازيل، الأرجنتين، فرنسا، إسبانيا،")
+    lines.append("ألمانيا، إيطاليا، إنجلترا، هولندا، البرتغال، مصر.")
+    return "\n".join(lines)
+
+
+async def ntxi_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /ntxi — تشكيلة أفضل 11 لاعب لمنتخب: بالاسم أو بأزرار الاختيار."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    query = " ".join(context.args) if context.args else ""
+    if not query:
+        context.user_data["awaiting_ntxi"] = True
+        await update.message.reply_text(NTXI_LIST_TEXT, reply_markup=ntxi_markup())
+        return
+    await _reply(update.message, _do_ntxi(query),
+                 reply_markup=InlineKeyboardMarkup([_back_row("ntxi")]))
+
+
+# --- surprise wave: records ---
+# -*- coding: utf-8 -*-
+# إضافات ميزتي السجلات — تُدرج في bot.py مباشرة قبل `def main():`.
+# تعتمد على ما هو موجود أصلًا في bot.py: _RANK_EMOJI و_reply وback_markup
+# و_touch_user وdata.LONGEST_UNBEATEN وdata.BIGGEST_WINS.
+# نص عادي فقط، بدون parse_mode ولا HTML ولا Markdown.
+
+
+def _unbeaten_card() -> str:
+    """بطاقة أطول 8 سلاسل بلا هزيمة في الدوري — سطر واحد لكل نادٍ:
+    الترتيب، النادي، عدد المباريات، السنوات."""
+    lines = [
+        "━━━ 🛡️ أطول سلسلة بلا هزيمة ━━━",
+        "",
+        "أطول سلاسل الدوري بلا هزيمة 👇",
+        "",
+    ]
+    for i, r in enumerate(data.LONGEST_UNBEATEN):
+        lines.append(
+            f"{_RANK_EMOJI[i]} {r['club']} ({r['country']}) — "
+            f"{r['matches']} مباراة — {r['years']}"
+        )
+    lines += [
+        "",
+        "📅 سلاسل الدوري المكتملة فقط — حتى ديسمبر 2026",
+        "📌 جوهور دار التعظيم: 109+ مباراة من 2021 ومستمرة",
+    ]
+    return "\n".join(lines)
+
+
+UNBEATEN_CARD = _unbeaten_card()
+
+
+async def unbeaten_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /unbeaten — أطول سلسلة بلا هزيمة في التاريخ."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(UNBEATEN_CARD, reply_markup=back_markup())
+
+
+def _bigwins_card() -> str:
+    """بطاقة أكبر 8 نتائج في التاريخ — سطر واحد لكل مباراة:
+    الترتيب، النتيجة، الفريقان، السنة، البطولة."""
+    lines = [
+        "━━━ 💥 أكبر نتائج في التاريخ ━━━",
+        "",
+        "أكبر فوز في مباراة رسمية للرجال 👇",
+        "",
+    ]
+    for i, w in enumerate(data.BIGGEST_WINS):
+        lines.append(
+            f"{_RANK_EMOJI[i]} {w['winner']} {w['score']} {w['loser']} — "
+            f"{w['year']} — {w['competition']}"
+        )
+    lines += [
+        "",
+        "📅 الأرقام حتى ديسمبر 2026",
+        "📌 بدون نتيجة 149–0 الاحتجاجية في مدغشقر 2002",
+    ]
+    return "\n".join(lines)
+
+
+BIGWINS_CARD = _bigwins_card()
+
+
+async def bigwins_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /bigwins — أكبر نتائج في التاريخ."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(BIGWINS_CARD, reply_markup=back_markup())
+
+
+# --- surprise wave: stories ---
+# -*- coding: utf-8 -*-
+"""
+إضافات بوت — عائلات الكورة (/families) ومحطات في تاريخ الكورة (/history).
+تُدرج في bot.py مباشرة قبل `def main():` كما هي (بدون تعديل أي سطر موجود).
+تعتمد على دوال موجودة أصلًا في bot.py: _wrap و _touch_user و back_markup
+و _back_row، وعلى بيانات data.FOOTBALL_FAMILIES_BROTHERS
+و data.FOOTBALL_FAMILIES_FATHER_SON و data.FOOTBALL_HISTORY.
+نص عادي فقط، بدون parse_mode.
+"""
+
+
+def _families_card() -> str:
+    """بطاقة عائلات الكورة — قسمين: إخوات، وأب وابنه.
+    كل ثنائي في بلوك لوحده (الاسم في سطر، والملاحظة في سطر)،
+    وسطر فاضي بين كل بلوك والتاني، والملاحظات الطويلة بتتلف
+    على سطور قصيرة (بحد أقصى ~64 حرف في السطر)."""
+    lines = [
+        "━━━ 👪 عائلات الكورة ━━━",
+        "",
+        "👬 إخوات في الكورة",
+        "",
+    ]
+    for i, f in enumerate(data.FOOTBALL_FAMILIES_BROTHERS, 1):
+        lines.append(f"{i}. {f['pair']}")
+        lines.append(_wrap(f"▸ {f['note']}", indent="  "))
+        lines.append("")
+    lines.append("👨‍👦 أب وابنه في الكورة")
+    lines.append("")
+    for i, f in enumerate(data.FOOTBALL_FAMILIES_FATHER_SON, 1):
+        lines.append(f"{i}. {f['pair']}")
+        lines.append(_wrap(f"▸ {f['note']}", indent="  "))
+        lines.append("")
+    lines.append("📅 المعلومات حتى ديسمبر 2026")
+    return "\n".join(lines)
+
+
+FAMILIES_TEXT = _families_card()
+
+
+def _history_card() -> str:
+    """بطاقة محطات في تاريخ الكورة — محطة في بلوك لوحدها
+    (السنة + سطر الوصف)، وسطر فاضي بين كل بلوك والتاني،
+    والوصف الطويل بيتلف على سطور قصيرة (بحد أقصى ~64 حرف)."""
+    lines = [
+        "━━━ 📜 محطات في تاريخ الكورة ━━━",
+        "",
+        "أهم محطات اللعبة من بدايتها لحد النهاردة 👇",
+        "",
+    ]
+    for m in data.FOOTBALL_HISTORY:
+        lines.append(_wrap(f"• {m['year']} — {m['text']}", indent="  "))
+        lines.append("")
+    lines.append("📅 حتى ديسمبر 2026")
+    return "\n".join(lines)
+
+
+HISTORY_TEXT = _history_card()
+
+
+async def families_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /families — بطاقة عائلات الكورة (إخوات وأب وابنه)."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(FAMILIES_TEXT, reply_markup=back_markup())
+
+
+async def history_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /history — بطاقة محطات في تاريخ الكورة."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(HISTORY_TEXT, reply_markup=back_markup())
+
+
+# --- surprise wave: tournaments ---
+# -*- coding: utf-8 -*-
+# إضافات البوت: بطاقتا الأهلي في كاس العالم للأندية وكاس العالم 2026 بالتفصيل.
+# يُدرَج هذا الكود كما هو في bot.py مباشرة قبل `def main():`.
+# نص عادي فقط، بدون parse_mode، وكل بطاقة رسالة واحدة (أقل من 4096 حرفًا).
+
+
+def _ahly_cwc_text() -> str:
+    """بطاقة الأهلي في كاس العالم للأندية — كل قيمة في سطر لوحدها."""
+    a = data.AHLY_CWC
+    lines = [
+        "━━━ 🔴 الأهلي في كاس العالم للأندية ━━━",
+        "",
+        "📅 عدد المشاركات",
+        f"{a['participations']} مشاركات (2005–2025)",
+        "",
+        "🏆 أفضل نتيجة",
+        a["best"],
+        "",
+        "🥉 الميداليات البرونزية (4)",
+        "2006، 2020، 2021، 2023",
+        "",
+        "⚽ إجمالي المباريات",
+        f"{a['matches']} مباراة",
+        f"{a['wins']} فوز — {a['draws']} تعادل — {a['losses']} خسارة",
+        f"{a['goals_for']} هدفًا له — {a['goals_against']} هدفًا عليه",
+        "",
+        "📋 كل المشاركات",
+    ]
+    for year, host, place, n in a["editions"]:
+        medal = " 🥉" if year in a["bronzes"] else ""
+        cnt = "مباراتان" if n == 2 else f"{n} مباريات"
+        lines.append(f"• {year} ({host}) — {place}{medal} — {cnt}")
+    lines += [
+        "",
+        "⭐ الهداف التاريخي للأهلي في البطولة",
+        f"{a['top_scorers'][0][0]} — {a['top_scorers'][0][1]} أهداف",
+        f"({a['top_scorer_note']})",
+        "",
+        "🎯 هدافو الأهلي في البطولة",
+    ]
+    for name, goals in a["top_scorers"]:
+        if goals == 2:
+            lines.append(f"• {name} — هدفان")
+        else:
+            lines.append(f"• {name} — {goals} أهداف")
+    lines += [
+        "",
+        "👑 أكثر لاعب مشاركة بقميص الأهلي",
+        f"{a['most_apps'][0]} — {a['most_apps'][1]} مباراة",
+        _wrap(f"({a['most_apps_note']})"),
+        "",
+        "💥 أكبر فوز",
+        a["biggest_win"],
+        "",
+        "💔 أكبر خسارة",
+        a["biggest_loss"],
+        "",
+        "🏟️ نصف النهائي",
+        f"وصل نصف النهائي {a['semifinals']} مرات",
+        "(2006، 2012، 2020، 2021، 2022، 2023)",
+        "ولم يصل للنهائي أبدًا",
+        "",
+        "👔 أكثر مدرب مشاركة مع الأهلي",
+        f"{a['most_coach'][0]} — {a['most_coach'][1]} مشاركات",
+        "(2005، 2006، 2008)",
+        "",
+        "📌 ملاحظة",
+        "الأهلي صاحب أكبر عدد مباريات في تاريخ",
+        "البطولة، وأول فريق إفريقي وعربي يفوز",
+        "بميدالية برونزية (2006).",
+        "",
+        "📅 الأرقام حتى ديسمبر 2026",
+    ]
+    return "\n".join(lines)
+
+
+def _wc2026_match_line(m) -> str:
+    """سطر مباراة واحدة: «• الفريق 2–1 الفريق» + الملاحظة بين قوسين إن وُجدت."""
+    t1, g1, t2, g2, note = m
+    line = f"• {t1} {g1}–{g2} {t2}"
+    if note:
+        line += f" ({note})"
+    return line
+
+
+def _wc2026_text() -> str:
+    """بطاقة كاس العالم 2026 بالتفصيل — رسالة واحدة بكل الأدوار الإقصائية."""
+    w = data.WC2026_DETAIL
+    boot_name, boot_goals = w["golden_boot"]
+    boot2_name, boot2_goals = w["silver_boot"]
+    lines = [
+        "━━━ 🏆 كاس العالم 2026 بالتفصيل ━━━",
+        "",
+        "🌍 البطولة",
+        f"المستضيف: {w['host']}",
+        f"{w['teams']} منتخبًا — {w['cities']} مدينة",
+        f"{w['matches']} مباراة — {w['goals']} هدفًا",
+        w["dates"],
+        "",
+        "🏆 البطل",
+        f"{w['champion']} — اللقب الثاني في تاريخها (بعد 2010)",
+        "",
+        "🥇 النهائي",
+        f"{w['champion']} {w['final_score']} {w['runner_up']}",
+        w["final_note"],
+        w["final_venue"],
+        w["final_date"],
+        "",
+        "🥉 المركز الثالث",
+        w["third_place"],
+        "",
+        "🌟 جوائز البطولة",
+        f"الكرة الذهبية: {w['golden_ball']}",
+        f"الكرة الفضية: {w['silver_ball']}",
+        f"الكرة البرونزية: {w['bronze_ball']}",
+        f"الحذاء الذهبي: {boot_name} — {boot_goals} أهداف",
+        f"الحذاء الفضي: {boot2_name} — {boot2_goals} أهداف",
+        f"القفاز الذهبي: {w['golden_glove']}",
+        f"أفضل لاعب شاب: {w['best_young']}",
+        "",
+        "📌 أرقام قياسية",
+        _wrap(w["all_time_note"]),
+        _wrap(w["spain_note"]),
+        "",
+        "🇪🇬 مصر في البطولة",
+        _wrap(w["egypt_note"]),
+    ]
+    for stage, matches in w["knockout"].items():
+        lines += ["", f"━━━ {stage} ━━━", ""]
+        for m in matches:
+            lines.append(_wc2026_match_line(m))
+    lines += ["", "📅 الأرقام حتى ديسمبر 2026"]
+    return "\n".join(lines)
+
+
+AHLY_CWC_TEXT = _ahly_cwc_text()
+WC2026_DETAIL_TEXT = _wc2026_text()
+
+
+async def ahlywc_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /ahlywc — بطاقة الأهلي في كاس العالم للأندية."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await _reply(update.message, AHLY_CWC_TEXT,
+                 reply_markup=InlineKeyboardMarkup([_back_row("eg")]))
+
+
+async def wc2026_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /wc2026 — بطاقة كاس العالم 2026 بالتفصيل."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await _reply(update.message, WC2026_DETAIL_TEXT,
+                 reply_markup=InlineKeyboardMarkup([_back_row("wc")]))
 
 def main():
     token = os.environ.get("BOT_TOKEN")
@@ -2727,6 +3465,16 @@ def main():
     app.add_handler(CommandHandler("myfavs", myfavs_cmd))
     app.add_handler(CommandHandler("decorated", decorated_cmd))
     app.add_handler(CommandHandler("messironaldo", messi_ronaldo_cmd))
+    app.add_handler(CommandHandler("birthdays", birthdays_cmd))
+    app.add_handler(CommandHandler("onthisday", onthisday_cmd))
+    app.add_handler(CommandHandler("compareleagues", compare_leagues_cmd))
+    app.add_handler(CommandHandler("ntxi", ntxi_cmd))
+    app.add_handler(CommandHandler("unbeaten", unbeaten_cmd))
+    app.add_handler(CommandHandler("bigwins", bigwins_cmd))
+    app.add_handler(CommandHandler("families", families_cmd))
+    app.add_handler(CommandHandler("history", history_cmd))
+    app.add_handler(CommandHandler("ahlywc", ahlywc_cmd))
+    app.add_handler(CommandHandler("wc2026", wc2026_cmd))
     app.add_handler(CallbackQueryHandler(on_button))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, unknown_text))
     logger.info("موسوعة الكورة شغالة")

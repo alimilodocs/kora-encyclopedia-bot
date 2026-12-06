@@ -1,0 +1,929 @@
+# -*- coding: utf-8 -*-
+"""
+بوت موسوعة الكورة ⚽ — موسوعة كروية كاملة بالعربية (مصري).
+python-telegram-bot v21+ — التوكن من متغير البيئة BOT_TOKEN فقط.
+
+التصميم بعد إعادة التنظيم:
+- كل النصوص والبطاقات والصفحات مبنية مرة واحدة عند التشغيل (cache)،
+  فالرد على أي ضغطة يكون فوريًا بدون إعادة بناء.
+- كل شاشة رسالة واحدة قصيرة + أزرار تنقّل،
+  والتنقّل يكون بتعديل نفس الرسالة (edit) مش برسائل جديدة.
+- القائمة الرئيسية شبكة 2×3 من التصنيفات، وكل تصنيف له قائمة فرعية خاصة به.
+- البطاقات كاملة 100%: السيرة والأندية والبطولات كلها من data.py بدون أي قص —
+  ولو أي نص طويل، بيتقسم أجزاء مرقمة (1/2) بدل ما يتقص.
+- بوت عادي زي بقية البوتات: زرار START بتاع تليجرام،
+  و/start بتبعت الترحيب + القائمة الرئيسية بأزرارها،
+  ومفيش أي لوحة أزرار ثابتة تحت في الشات.
+"""
+import logging
+import os
+import random
+import re
+
+from telegram import (
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    ReplyKeyboardRemove,
+    Update,
+)
+from telegram.error import BadRequest
+from telegram.ext import (
+    Application,
+    CallbackQueryHandler,
+    CommandHandler,
+    ContextTypes,
+    MessageHandler,
+    filters,
+)
+
+import data
+
+logging.basicConfig(
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO
+)
+logger = logging.getLogger(__name__)
+
+PER_PAGE = 5  # عناصر في كل صفحة
+
+
+# ------------------------------------------------------------------ أدوات
+def normalize(text: str) -> str:
+    """تطبيع النص العربي للبحث: توحيد الألف والتاء المربوطة والياء وحذف التشكيل."""
+    text = text.strip().lower()
+    text = re.sub(r"[أإآٱ]", "ا", text)
+    text = text.replace("ة", "ه").replace("ى", "ي").replace("ؤ", "و").replace("ئ", "ي")
+    text = re.sub(r"[ًٌٍَُِّْـ]", "", text)
+    text = re.sub(r"\s+", " ", text)
+    return text
+
+
+# أقصى طول آمن لرسالة تليجرام (الحد الرسمي 4096 — نسيب هامش).
+MAX_MSG = 3800
+
+
+def _chunks(text: str):
+    """قسّم نص طويل لأجزاء آمنة بدون قص أي حرف.
+    كل جزء ≤ MAX_MSG، ولو أكتر من جزء، كل جزء بياخد تسمية (1/2) (2/2).
+    التقسيم على حدود الأسطر أولًا، ولو سطر واحد أطول من الحد يتقسم بالنص."""
+    text = text or ""
+    if len(text) <= MAX_MSG:
+        return [text]
+    parts = []
+    cur = ""
+    for line in text.split("\n"):
+        if len(line) > MAX_MSG:
+            if cur:
+                parts.append(cur)
+                cur = ""
+            for i in range(0, len(line), MAX_MSG):
+                parts.append(line[i:i + MAX_MSG])
+            continue
+        if cur and len(cur) + 1 + len(line) > MAX_MSG:
+            parts.append(cur)
+            cur = line
+        else:
+            cur = f"{cur}\n{line}" if cur else line
+    if cur:
+        parts.append(cur)
+    total = len(parts)
+    return [f"{p}\n— (جزء {i + 1}/{total})" for i, p in enumerate(parts)]
+
+
+# ------------------------------------------------- بناء كل النصوص مرة واحدة
+def _player_card(p: dict) -> str:
+    goals = "🧤 حارس مرمى" if "حارس" in p["goals"] else f"⚽ الأهداف: {p['goals']}"
+    status = f"اعتزل {p['retired']}" if p["retired"] else "ما زال يلعب"
+    return (
+        f"⭐ {p['name']} — {p['nat']}\n"
+        f"المركز: {p['pos']} • {status}\n"
+        f"الأندية: {p['clubs']}\n"
+        f"{goals}\n"
+        f"🏆 البطولات: {p['titles']}\n"
+        f"—\n"
+        f"{p['bio']}"
+    )
+
+
+def _coach_card(c: dict) -> str:
+    return (
+        f"👔 {c['name']} — {c['nat']}\n"
+        f"الفرق: {c['teams']}\n"
+        f"🏆 البطولات: {c['titles']}\n"
+        f"—\n"
+        f"{c['bio']}"
+    )
+
+
+def _ucl_line(c: dict) -> str:
+    if c["name"] == "الأهلي":
+        return "12 لقبًا في إفريقيا (رقم قياسي)"
+    n = c["ucl"]
+    if n == 0:
+        return "لم يفز بها"
+    if n == 1:
+        return "لقب واحد"
+    if n == 2:
+        return "لقبان"
+    return f"{n} ألقاب"
+
+
+def _club_card(c: dict) -> str:
+    return (
+        f"🏟️ {c['name']} — {c['country']}\n"
+        f"⭐ دوري الأبطال: {_ucl_line(c)}\n"
+        f"🏆 الدوري: {c['league']}\n"
+        f"🎖️ البطولات: {c['titles']}\n"
+        f"—\n"
+        f"{c['bio']}"
+    )
+
+
+def _pages(lines, header: str, per_page: int = PER_PAGE):
+    """قسّم قائمة سطور إلى صفحات قصيرة، كل صفحة بعنوان ومؤشر صفحة."""
+    total = (len(lines) + per_page - 1) // per_page or 1
+    out = []
+    for i in range(total):
+        chunk = lines[i * per_page:(i + 1) * per_page]
+        out.append(f"{header}\n" + "\n".join(chunk) + f"\n— صفحة {i + 1} من {total}")
+    return out
+
+
+# --- بطاقات مختصرة جاهزة ---
+PLAYER_CARDS = [_player_card(p) for p in data.PLAYERS]
+COACH_CARDS = [_coach_card(c) for c in data.COACHES]
+CLUB_CARDS = [_club_card(c) for c in data.CLUBS]
+
+# --- صفحات القوائم الجاهزة ---
+WC_EDITION_PAGES = _pages(
+    [f"• {e['year']}: {e['winner']} × {e['runner_up']} ({e['score']})"
+     for e in data.WC_EDITIONS],
+    "🏆 كأس العالم — كل النسخ",
+)
+WC_EDITION_CARDS = {
+    e["year"]: (
+        f"🏆 كأس العالم {e['year']} — {e['host']}\n"
+        f"🥇 {e['winner']} × {e['runner_up']} ({e['score']})\n"
+        f"⚽ الهداف: {e['top_scorer']}\n"
+        f"🌟 أفضل لاعب: {e['best_player']}"
+    )
+    for e in data.WC_EDITIONS
+}
+WC_TITLES_TEXT = "🏆 كأس العالم — الأكثر تتويجًا\n" + "\n".join(
+    f"• {name}: {n} ألقاب ({years})" for name, n, years in data.WC_TITLES
+)
+WC_SCORERS_TEXT = "⚽ الهدافون التاريخيون للمونديال\n" + "\n".join(
+    f"• {name} — {g} هدفًا" for name, g in data.WC_TOP_SCORERS_ALL_TIME[:10]
+)
+WC_2026_TEXT = data.WC_2026_NOTE
+
+UCL_PAGES = _pages(
+    [f"• {y}: {w} × {r} ({s})" for y, w, r, s in data.UCL_WINNERS],
+    "⭐ دوري أبطال أوروبا — الأبطال",
+)
+UCL_YEAR_CARDS = {
+    y: f"⭐ دوري أبطال أوروبا {y}\n🥇 {w} × {r} ({s})"
+    for y, w, r, s in data.UCL_WINNERS
+}
+UCL_TITLES_TEXT = "📊 الأكثر تتويجًا بدوري الأبطال\n" + "\n".join(
+    f"• {name}: {n} ألقاب" for name, n in data.UCL_TITLES
+)
+UCL_SCORERS_TEXT = "⚽ الهدافون التاريخيون للبطولة\n" + "\n".join(
+    f"• {name} — {g} هدفًا" for name, g in data.UCL_TOP_SCORERS
+)
+
+BD_PAGES = _pages(
+    [f"• {y}: {w} — {c}" for y, w, c in data.BALLON_DOR],
+    "🥇 الكرة الذهبية — الفائزون",
+)
+BD_YEAR_CARDS = {
+    y: f"🥇 الكرة الذهبية {y}\nالفائز: {w} — {c}"
+    for y, w, c in data.BALLON_DOR
+}
+BD_MOST_TEXT = "📊 الأكثر فوزًا بالكرة الذهبية\n" + "\n".join(
+    f"• {name}: {n} مرات ({years})" for name, n, years in data.BALLON_DOR_MOST
+)
+
+AFCON_PAGES = _pages(
+    [f"• {y}: {w}" for y, w in data.AFCON_WINNERS],
+    "🏆 كأس أمم إفريقيا — كل الأبطال",
+)
+AFCON_TITLES_TEXT = "📊 الأكثر تتويجًا بأمم إفريقيا\n" + "\n".join(
+    f"• {name}: {n} ألقاب ({years})" for name, n, years in data.AFCON_TITLES
+)
+COPA_PAGES = _pages(
+    [f"• {y}: {w}" for y, w in data.COPA_WINNERS],
+    "🏆 كوبا أمريكا — كل الأبطال",
+)
+COPA_TITLES_TEXT = "📊 الأكثر تتويجًا بكوبا أمريكا\n" + "\n".join(
+    f"• {name}: {n} ألقاب" for name, n in data.COPA_TITLES
+)
+EURO_PAGES = _pages(
+    [f"• {y}: {w}" for y, w in data.EURO_WINNERS],
+    "🏆 اليورو — كل الأبطال",
+)
+EURO_TITLES_TEXT = "📊 الأكثر تتويجًا باليورو\n" + "\n".join(
+    f"• {name}: {n} ألقاب ({years})" for name, n, years in data.EURO_TITLES
+)
+TR_PAGES = {"afcon": AFCON_PAGES, "copa": COPA_PAGES, "euro": EURO_PAGES}
+TR_TITLES = {"afcon": AFCON_TITLES_TEXT, "copa": COPA_TITLES_TEXT, "euro": EURO_TITLES_TEXT}
+TR_NAMES = {"afcon": "كأس أمم إفريقيا", "copa": "كوبا أمريكا", "euro": "اليورو"}
+
+LEAGUE_PAGES = {
+    name: _pages(
+        [f"• {s}: {t}" for s, t in lg["champions"]],
+        f"🌍 {name} — الأبطال",
+    )
+    for name, lg in data.LEAGUES.items()
+}
+
+RECORD_PAGES = _pages(list(data.RECORDS), "📊 أرقام قياسية في الكورة")
+
+EG = data.EGYPT_LEAGUE
+EG_OVERVIEW_TEXT = (
+    "🇪🇬 الدوري المصري الممتاز\n"
+    f"{EG['started']}\n"
+    f"{EG['most_titles_note']}\n\n"
+    "🏆 الأندية الفائزة بالدوري (غير الأهلي):\n"
+    + "\n".join(f"• {n}: {c} ألقاب" for n, c, _y in EG["other_winners"])
+)
+EG_CHAMP_PAGES = _pages(
+    [f"• {s}: {t}" for s, t in EG["recent_champions"]],
+    "🇪🇬 الدوري المصري — الأبطال (2000–2025)",
+)
+EG_SCORERS_TEXT = "⚽ الهدافون التاريخيون للدوري المصري\n" + "\n".join(
+    f"• {n} — {g}" for n, g in EG["all_time_top_scorers"]
+)
+EG_DERBY_TEXT = (
+    "⚽ ديربي القاهرة: الأهلي × الزمالك\n"
+    "أقدم وأشهر ديربي في إفريقيا والوطن العربي.\n"
+    "• الأهلي متفوق تاريخيًا في عدد مرات الفوز.\n"
+    "• أشهر هدافي الديربي: حسام حسن وأبو تريكة، وعبد الحليم علي."
+)
+EG_LEGENDS_TEXT = "🌟 أساطير الكرة المصرية\n" + "\n".join(
+    f"• {n}: {note}" for n, note in EG["egypt_legends"]
+)
+
+
+# ------------------------------------------------------------------ لوحات
+def _back_row(parent_cb: str) -> list:
+    """صف رجوع واحد: رجوع للقسم + الرئيسية."""
+    return [InlineKeyboardButton("⬅️ رجوع", callback_data=parent_cb),
+            InlineKeyboardButton("🏠 الرئيسية", callback_data="menu")]
+
+
+def _pager_row(prefix: str, page: int, total: int) -> list:
+    row = []
+    if page > 0:
+        row.append(InlineKeyboardButton("◀️ السابق", callback_data=f"{prefix}:{page - 1}"))
+    if page < total - 1:
+        row.append(InlineKeyboardButton("التالي ▶️", callback_data=f"{prefix}:{page + 1}"))
+    return row
+
+
+def _list_markup(prefix: str, page: int, total: int, parent_cb: str) -> InlineKeyboardMarkup:
+    kb = []
+    nav = _pager_row(prefix, page, total)
+    if nav:
+        kb.append(nav)
+    kb.append(_back_row(parent_cb))
+    return InlineKeyboardMarkup(kb)
+
+
+def main_menu_markup() -> InlineKeyboardMarkup:
+    kb = [
+        [InlineKeyboardButton("🏆 بطولات", callback_data="cat:tour"),
+         InlineKeyboardButton("⭐ لاعبين", callback_data="cat:players")],
+        [InlineKeyboardButton("🏟️ أندية ومدربين", callback_data="cat:clubs"),
+         InlineKeyboardButton("🇪🇬 الكورة المصرية", callback_data="cat:egypt")],
+        [InlineKeyboardButton("📊 أرقام ومعلومة", callback_data="cat:records"),
+         InlineKeyboardButton("🔍 بحث", callback_data="howsearch")],
+        [InlineKeyboardButton("❓ مساعدة", callback_data="help")],
+    ]
+    return InlineKeyboardMarkup(kb)
+
+
+def back_markup() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([_back_row("menu")])
+
+
+# ------------------------------------------------------------------ شاشات
+START_TEXT = (
+    "⚽ موسوعة الكورة\n"
+    "موسوعة كروية كاملة بالعربي — بطولات، لاعبين، أندية، وأرقام قياسية.\n"
+    "اختار من القائمة:"
+)
+
+HELP_TEXT = (
+    "❓ موسوعة الكورة — مساعدة سريعة\n\n"
+    "اكتب /start عشان تفتح القائمة الرئيسية وتختار منها.\n"
+    "أو ابحث على طول: /search الاسم (مثال: /search صلاح)"
+)
+
+TOUR_MENU_TEXT = "🏆 بطولات — اختار البطولة:"
+CLUBS_MENU_TEXT = "🏟️ أندية ومدربين — اختار:"
+EGYPT_MENU_TEXT = "🇪🇬 الكورة المصرية — اختار:"
+RECORDS_MENU_TEXT = "📊 أرقام ومعلومة — اختار:"
+WC_MENU_TEXT = "🏆 كأس العالم — اختار:"
+UCL_MENU_TEXT = "⭐ دوري أبطال أوروبا — اختار:"
+BD_MENU_TEXT = "🥇 الكرة الذهبية — اختار:"
+LEAGUES_MENU_TEXT = "🌍 الدوريات الكبرى — اختار الدوري:"
+TR_MENU_TEXT = "🏅 بطولات المنتخبات — اختار البطولة:"
+
+
+def tour_menu_markup():
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("🏆 كأس العالم", callback_data="wc"),
+         InlineKeyboardButton("⭐ دوري الأبطال", callback_data="ucl")],
+        [InlineKeyboardButton("🥇 الكرة الذهبية", callback_data="bd"),
+         InlineKeyboardButton("🏅 منتخبات: إفريقيا/كوبا/يورو", callback_data="tr")],
+        [InlineKeyboardButton("🌍 الدوريات الكبرى", callback_data="lg")],
+        _back_row("menu"),
+    ])
+
+
+def wc_menu_markup():
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("📋 كل النسخ", callback_data="wc:list:0"),
+         InlineKeyboardButton("🏆 الأكثر تتويجًا", callback_data="wc:titles")],
+        [InlineKeyboardButton("⚽ الهدافون التاريخيون", callback_data="wc:scorers"),
+         InlineKeyboardButton("📅 مونديال 2026", callback_data="wc:2026")],
+        _back_row("cat:tour"),
+    ])
+
+
+def ucl_menu_markup():
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("📋 كل الأبطال", callback_data="ucl:list:0"),
+         InlineKeyboardButton("🏆 الأكثر تتويجًا", callback_data="ucl:titles")],
+        [InlineKeyboardButton("⚽ الهدافون التاريخيون", callback_data="ucl:scorers")],
+        _back_row("cat:tour"),
+    ])
+
+
+def bd_menu_markup():
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("📋 كل الفائزين", callback_data="bd:list:0"),
+         InlineKeyboardButton("🏆 الأكثر فوزًا", callback_data="bd:most")],
+        _back_row("cat:tour"),
+    ])
+
+
+def tr_menu_markup():
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("🏆 كأس أمم إفريقيا", callback_data="tr:afcon"),
+         InlineKeyboardButton("🏆 كوبا أمريكا", callback_data="tr:copa")],
+        [InlineKeyboardButton("🏆 اليورو", callback_data="tr:euro")],
+        _back_row("cat:tour"),
+    ])
+
+
+def leagues_menu_markup():
+    kb = [[InlineKeyboardButton(name, callback_data=f"lg:{name}")]
+          for name in data.LEAGUES]
+    kb.append(_back_row("cat:tour"))
+    return InlineKeyboardMarkup(kb)
+
+
+def clubs_menu_markup():
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("🏟️ أكبر الأندية", callback_data="cl:list:0"),
+         InlineKeyboardButton("👔 أشهر المدربين", callback_data="co:list:0")],
+        _back_row("menu"),
+    ])
+
+
+def egypt_menu_markup():
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("📋 نظرة عامة", callback_data="eg:main"),
+         InlineKeyboardButton("🏆 أبطال 2000–2025", callback_data="eg:champ:0")],
+        [InlineKeyboardButton("⚽ الهدافون التاريخيون", callback_data="eg:scorers"),
+         InlineKeyboardButton("🔥 ديربي القاهرة", callback_data="eg:derby")],
+        [InlineKeyboardButton("🌟 أساطير مصر", callback_data="eg:legends")],
+        _back_row("menu"),
+    ])
+
+
+def records_menu_markup():
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("📊 الأرقام القياسية", callback_data="rec:0"),
+         InlineKeyboardButton("🎲 معلومة عشوائية", callback_data="random")],
+        _back_row("menu"),
+    ])
+
+
+def _name_grid(items, prefix: str, page: int, per_page: int, parent_cb: str):
+    """شبكة أزرار أسماء (زرين في الصف) لصفحة من قائمة، مع تنقّل."""
+    start = page * per_page
+    chunk = items[start:start + per_page]
+    kb = []
+    for i in range(0, len(chunk), 2):
+        row = [InlineKeyboardButton(chunk[i], callback_data=f"{prefix}:{start + i}")]
+        if i + 1 < len(chunk):
+            row.append(InlineKeyboardButton(chunk[i + 1], callback_data=f"{prefix}:{start + i + 1}"))
+        kb.append(row)
+    total = (len(items) + per_page - 1) // per_page
+    nav = _pager_row(f"{prefix}list", page, total)
+    if nav:
+        kb.append(nav)
+    kb.append(_back_row(parent_cb))
+    return InlineKeyboardMarkup(kb), total
+
+
+def players_markup(page: int, ctx=None):
+    if ctx is not None:
+        ctx.user_data["leg_page"] = page
+    names = [p["name"] for p in data.PLAYERS]
+    kb, _ = _name_grid(names, "pl", page, PER_PAGE, "menu")
+    return kb
+
+
+def coaches_markup(page: int, ctx=None):
+    if ctx is not None:
+        ctx.user_data["co_page"] = page
+    names = [c["name"] for c in data.COACHES]
+    kb, _ = _name_grid(names, "co", page, PER_PAGE, "cat:clubs")
+    return kb
+
+
+def clubs_markup(page: int, ctx=None):
+    if ctx is not None:
+        ctx.user_data["cl_page"] = page
+    names = [f"{c['name']}" for c in data.CLUBS]
+    kb, _ = _name_grid(names, "cl", page, PER_PAGE, "cat:clubs")
+    return kb
+
+
+def players_text(page: int) -> str:
+    total = (len(data.PLAYERS) + PER_PAGE - 1) // PER_PAGE
+    return f"⭐ أساطير الكورة — اختار لاعب\n— صفحة {page + 1} من {total}"
+
+
+def coaches_text(page: int) -> str:
+    total = (len(data.COACHES) + PER_PAGE - 1) // PER_PAGE
+    return f"👔 أشهر المدربين — اختار مدرب\n— صفحة {page + 1} من {total}"
+
+
+def clubs_text(page: int) -> str:
+    total = (len(data.CLUBS) + PER_PAGE - 1) // PER_PAGE
+    return f"🏟️ أكبر الأندية — اختار نادٍ\n— صفحة {page + 1} من {total}"
+
+
+def league_screen(name: str, page: int = 0):
+    """شاشة دوري: الهداف التاريخي + صفحة من الأبطال."""
+    lg = data.LEAGUES[name]
+    pages = LEAGUE_PAGES[name]
+    text = (
+        f"🌍 {name}\n"
+        f"⚽ الهداف التاريخي: {lg['top_scorer']}\n\n"
+        f"{pages[page]}"
+    )
+    kb = []
+    nav = _pager_row(f"lgp:{name}", page, len(pages))
+    if nav:
+        kb.append(nav)
+    kb.append(_back_row("lg"))
+    return text, InlineKeyboardMarkup(kb)
+
+
+async def _edit(query, text: str, reply_markup=None):
+    """تعديل آمن: تجاهل خطأ «الرسالة لم تتغير» بدل ما يوقع البوت.
+    لو النص طويل، بيتقسم أجزاء مرقمة (1/2) بدل ما يتقص — الجزء الأول
+    بيعدّل نفس الرسالة، والباقي رسائل جديدة بعده."""
+    parts = _chunks(text)
+    try:
+        await query.edit_message_text(
+            parts[0], reply_markup=reply_markup if len(parts) == 1 else None)
+    except BadRequest:
+        pass
+    for i, part in enumerate(parts[1:], 2):
+        await query.message.reply_text(
+            part,
+            reply_markup=reply_markup if i == len(parts) else None,
+        )
+
+
+async def _reply(message, text: str, reply_markup=None):
+    """إرسال نص (جديد) مع تقسيمه أجزاء مرقمة لو طويل، بدون قص."""
+    parts = _chunks(text)
+    for i, part in enumerate(parts, 1):
+        await message.reply_text(
+            part,
+            reply_markup=reply_markup if i == len(parts) else None,
+        )
+
+
+# ------------------------------------------------------------------ أوامر
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    # بوت عادي زي بقية البوتات: زرار START بتاع تليجرام،
+    # والرسالة الأولى بتشيل أي لوحة أزرار قديمة كانت ظاهرة تحت
+    # (للي شافوا اللوحة القديمة)، وبعدها القائمة الرئيسية بأزرارها.
+    await update.message.reply_text(
+        "⚽ أهلاً بيك في موسوعة الكورة!",
+        reply_markup=ReplyKeyboardRemove(),
+    )
+    await update.message.reply_text(START_TEXT, reply_markup=main_menu_markup())
+
+
+async def menu_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /menu — نفس القائمة الرئيسية زي /start بالظبط."""
+    await start(update, context)
+
+
+async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(HELP_TEXT, reply_markup=back_markup())
+
+
+async def worldcup_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(WC_MENU_TEXT, reply_markup=wc_menu_markup())
+
+
+async def ucl_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(UCL_MENU_TEXT, reply_markup=ucl_menu_markup())
+
+
+async def ballondor_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(BD_MENU_TEXT, reply_markup=bd_menu_markup())
+
+
+async def legends_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        players_text(0), reply_markup=players_markup(0, context))
+
+
+async def egypt_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(EGYPT_MENU_TEXT, reply_markup=egypt_menu_markup())
+
+
+async def leagues_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(LEAGUES_MENU_TEXT, reply_markup=leagues_menu_markup())
+
+
+async def tournaments_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(TR_MENU_TEXT, reply_markup=tr_menu_markup())
+
+
+async def coaches_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        coaches_text(0), reply_markup=coaches_markup(0, context))
+
+
+async def clubs_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        clubs_text(0), reply_markup=clubs_markup(0, context))
+
+
+async def records_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        RECORD_PAGES[0],
+        reply_markup=_list_markup("rec", 0, len(RECORD_PAGES), "menu"))
+
+
+async def random_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    fact = random.choice(data.RANDOM_FACTS)
+    kb = [[InlineKeyboardButton("🎲 معلومة تانية", callback_data="random")],
+          _back_row("menu")]
+    await update.message.reply_text(fact, reply_markup=InlineKeyboardMarkup(kb))
+
+
+# ------------------------------------------------------------------ البحث
+def search_all(query: str):
+    """بحث في كل البيانات — يرجع قائمة (تسمية قصيرة، callback) بحد أقصى 5 نتائج
+    معروضة، وكل نتيجة زر يفتح بطاقتها مباشرة."""
+    q = normalize(query)
+    results = []
+    if not q:
+        return results
+
+    for i, p in enumerate(data.PLAYERS):
+        names = [p["name"]] + p.get("aliases", [])
+        if any(q in normalize(n) or normalize(n) in q for n in names):
+            results.append((f"⭐ {p['name']} — لاعب", f"pl:{i}"))
+    for i, c in enumerate(data.COACHES):
+        names = [c["name"]] + c.get("aliases", [])
+        if any(q in normalize(n) or normalize(n) in q for n in names):
+            results.append((f"👔 {c['name']} — مدرب", f"co:{i}"))
+    for i, c in enumerate(data.CLUBS):
+        names = [c["name"]] + c.get("aliases", [])
+        if any(q in normalize(n) or normalize(n) in q for n in names):
+            results.append((f"🏟️ {c['name']} — نادٍ", f"cl:{i}"))
+
+    m = re.search(r"(19\d\d|20\d\d)", q)
+    year_q = m.group(1) if m else None
+    for e in data.WC_EDITIONS:
+        if (year_q and str(e["year"]) == year_q) or str(e["year"]) == q \
+                or q in normalize(e["winner"]) or q in normalize(e["host"]):
+            results.append((f"🏆 كأس العالم {e['year']} — {e['winner']}", f"wc:ed:{e['year']}"))
+    for year, winner, club in data.BALLON_DOR:
+        if (year_q and str(year) == year_q) or str(year) == q or q in normalize(winner):
+            results.append((f"🥇 الكرة الذهبية {year} — {winner}", f"bd:y:{year}"))
+    for year, winner, runner, score in data.UCL_WINNERS:
+        if (year_q and str(year) == year_q) or str(year) == q or q in normalize(winner):
+            results.append((f"⭐ دوري الأبطال {year} — {winner}", f"ucl:y:{year}"))
+    if "افريقيا" in q:
+        results.append(("🏆 كأس أمم إفريقيا — كل الأبطال", "tr:afcon"))
+    if "كوبا" in q or "امريكا" in q:
+        results.append(("🏆 كوبا أمريكا — كل الأبطال", "tr:copa"))
+    if "يورو" in q or ("اوروبا" in q and "ابطال" not in q):
+        results.append(("🏆 اليورو — كل الأبطال", "tr:euro"))
+    for name in data.LEAGUES:
+        if q in normalize(name):
+            results.append((f"🌍 {name}", f"lg:{name}"))
+    if "مصر" in q:
+        results.append(("🇪🇬 الدوري المصري", "eg:main"))
+    return results
+
+
+async def search_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = " ".join(context.args) if context.args else ""
+    if not query:
+        await update.message.reply_text(
+            "🔍 اكتب اسم اللي بتدور عليه بعد الأمر، زي كده:\n"
+            "/search صلاح\n/search ريال مدريد\n/search كأس العالم 2022\n/search غوارديولا",
+            reply_markup=back_markup(),
+        )
+        return
+    results = search_all(query)
+    if not results:
+        await update.message.reply_text(
+            f"😕 ملقيتش «{query}» في الموسوعة.\n"
+            "جرّب اسم تاني، أو اكتب الاسم كامل، أو شوف الأقسام من /start.",
+            reply_markup=back_markup(),
+        )
+        return
+    shown = results[:5]
+    lines = [f"🔍 نتائج البحث عن «{query}»:"]
+    kb = []
+    for n, (label, cb) in enumerate(shown, 1):
+        lines.append(f"{n}. {label}")
+        kb.append([InlineKeyboardButton(label, callback_data=cb)])
+    if len(results) > len(shown):
+        lines.append(f"\n📌 وفي {len(results) - len(shown)} نتائج كمان — ضيّق كلمة البحث.")
+    kb.append(_back_row("menu"))
+    await update.message.reply_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(kb))
+
+
+async def howsearch(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        "🔍 للبحث اكتب في الشات:\n/search + الاسم اللي بتدور عليه\n\nمثال:\n/search صلاح\n/search ميسي\n/search ريال مدريد\n/search كأس العالم 2022",
+        reply_markup=back_markup(),
+    )
+
+
+# ------------------------------------------------------------------ الأزرار
+async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    # الرد الفوري على الضغطة أول شيء — عشان الزرار يحس إنه لحظي.
+    await query.answer()
+    cb = query.data
+
+    try:
+        if cb == "menu":
+            await _edit(query, START_TEXT, main_menu_markup())
+        elif cb == "help":
+            await _edit(query, HELP_TEXT, back_markup())
+        elif cb == "howsearch":
+            await _edit(query,
+                "🔍 للبحث اكتب في الشات:\n/search + الاسم اللي بتدور عليه\n\nمثال:\n/search صلاح\n/search ميسي\n/search ريال مدريد\n/search كأس العالم 2022",
+                back_markup())
+
+        # --- التصنيفات الرئيسية ---
+        elif cb == "cat:tour":
+            await _edit(query, TOUR_MENU_TEXT, tour_menu_markup())
+        elif cb == "cat:players":
+            await _edit(query, players_text(0), players_markup(0, context))
+        elif cb == "cat:clubs":
+            await _edit(query, CLUBS_MENU_TEXT, clubs_menu_markup())
+        elif cb == "cat:egypt":
+            await _edit(query, EGYPT_MENU_TEXT, egypt_menu_markup())
+        elif cb == "cat:records":
+            await _edit(query, RECORDS_MENU_TEXT, records_menu_markup())
+
+        # --- كأس العالم ---
+        elif cb == "wc":
+            await _edit(query, WC_MENU_TEXT, wc_menu_markup())
+        elif cb.startswith("wc:list:"):
+            page = int(cb.split(":")[2])
+            await _edit(query, WC_EDITION_PAGES[page],
+                        _list_markup("wc:list", page, len(WC_EDITION_PAGES), "wc"))
+        elif cb.startswith("wc:ed:"):
+            year = int(cb.split(":")[2])
+            await _edit(query, WC_EDITION_CARDS[year],
+                        InlineKeyboardMarkup([_back_row("wc:list:0")]))
+        elif cb == "wc:titles":
+            await _edit(query, WC_TITLES_TEXT,
+                        InlineKeyboardMarkup([_back_row("wc")]))
+        elif cb == "wc:scorers":
+            await _edit(query, WC_SCORERS_TEXT,
+                        InlineKeyboardMarkup([_back_row("wc")]))
+        elif cb == "wc:2026":
+            await _edit(query, WC_2026_TEXT,
+                        InlineKeyboardMarkup([_back_row("wc")]))
+
+        # --- دوري الأبطال ---
+        elif cb == "ucl":
+            await _edit(query, UCL_MENU_TEXT, ucl_menu_markup())
+        elif cb.startswith("ucl:list:"):
+            page = int(cb.split(":")[2])
+            await _edit(query, UCL_PAGES[page],
+                        _list_markup("ucl:list", page, len(UCL_PAGES), "ucl"))
+        elif cb.startswith("ucl:y:"):
+            year = int(cb.split(":")[2])
+            await _edit(query, UCL_YEAR_CARDS[year],
+                        InlineKeyboardMarkup([_back_row("ucl:list:0")]))
+        elif cb == "ucl:titles":
+            await _edit(query, UCL_TITLES_TEXT,
+                        InlineKeyboardMarkup([_back_row("ucl")]))
+        elif cb == "ucl:scorers":
+            await _edit(query, UCL_SCORERS_TEXT,
+                        InlineKeyboardMarkup([_back_row("ucl")]))
+
+        # --- الكرة الذهبية ---
+        elif cb == "bd":
+            await _edit(query, BD_MENU_TEXT, bd_menu_markup())
+        elif cb.startswith("bd:list:"):
+            page = int(cb.split(":")[2])
+            await _edit(query, BD_PAGES[page],
+                        _list_markup("bd:list", page, len(BD_PAGES), "bd"))
+        elif cb.startswith("bd:y:"):
+            year = int(cb.split(":")[2])
+            await _edit(query, BD_YEAR_CARDS[year],
+                        InlineKeyboardMarkup([_back_row("bd:list:0")]))
+        elif cb == "bd:most":
+            await _edit(query, BD_MOST_TEXT,
+                        InlineKeyboardMarkup([_back_row("bd")]))
+
+        # --- لاعبون / مدربون / أندية ---
+        elif cb == "legends" or cb.startswith("leg:"):
+            page = int(cb.split(":")[1]) if cb.startswith("leg:") else 0
+            await _edit(query, players_text(page), players_markup(page, context))
+        elif cb.startswith("pllist:"):
+            page = int(cb.split(":")[1])
+            await _edit(query, players_text(page), players_markup(page, context))
+        elif cb.startswith("pl:"):
+            idx = int(cb.split(":")[1])
+            back = f"leg:{context.user_data.get('leg_page', 0)}"
+            await _edit(query, PLAYER_CARDS[idx],
+                        InlineKeyboardMarkup([_back_row(back)]))
+        elif cb.startswith("colist:"):
+            page = int(cb.split(":")[1])
+            await _edit(query, coaches_text(page), coaches_markup(page, context))
+        elif cb.startswith("co:list:"):
+            # زرار الدخول «أشهر المدربين» وزرار الرجوع من بطاقة مدرب
+            page = int(cb.split(":")[2])
+            await _edit(query, coaches_text(page), coaches_markup(page, context))
+        elif cb.startswith("co:"):
+            idx = int(cb.split(":")[1])
+            back = f"co:list:{context.user_data.get('co_page', 0)}"
+            await _edit(query, COACH_CARDS[idx],
+                        InlineKeyboardMarkup([_back_row(back)]))
+        elif cb.startswith("cllist:"):
+            page = int(cb.split(":")[1])
+            await _edit(query, clubs_text(page), clubs_markup(page, context))
+        elif cb.startswith("cl:list:"):
+            # زرار الدخول «أكبر الأندية» وزرار الرجوع من بطاقة نادٍ
+            page = int(cb.split(":")[2])
+            await _edit(query, clubs_text(page), clubs_markup(page, context))
+        elif cb.startswith("cl:"):
+            idx = int(cb.split(":")[1])
+            back = f"cl:list:{context.user_data.get('cl_page', 0)}"
+            await _edit(query, CLUB_CARDS[idx],
+                        InlineKeyboardMarkup([_back_row(back)]))
+
+        # --- الدوريات الكبرى ---
+        elif cb == "lg":
+            await _edit(query, LEAGUES_MENU_TEXT, leagues_menu_markup())
+        elif cb.startswith("lgp:"):
+            name, page = cb[4:].rsplit(":", 1)
+            text, markup = league_screen(name, int(page))
+            await _edit(query, text, markup)
+        elif cb.startswith("lg:"):
+            name = cb.split(":", 1)[1]
+            text, markup = league_screen(name, 0)
+            await _edit(query, text, markup)
+
+        # --- بطولات المنتخبات ---
+        elif cb == "tr":
+            await _edit(query, TR_MENU_TEXT, tr_menu_markup())
+        elif cb.startswith("trp:"):
+            _, kind, page = cb.split(":")
+            page = int(page)
+            pages = TR_PAGES[kind]
+            kb = [[InlineKeyboardButton("📊 الأكثر تتويجًا", callback_data=f"trt:{kind}")]]
+            nav = _pager_row(f"trp:{kind}", page, len(pages))
+            if nav:
+                kb.append(nav)
+            kb.append(_back_row("tr"))
+            await _edit(query, pages[page], InlineKeyboardMarkup(kb))
+        elif cb.startswith("trt:"):
+            kind = cb.split(":")[1]
+            await _edit(query, TR_TITLES[kind],
+                        InlineKeyboardMarkup([_back_row(f"tr:{kind}")]))
+        elif cb.startswith("tr:"):
+            kind = cb.split(":")[1]
+            pages = TR_PAGES[kind]
+            kb = [[InlineKeyboardButton("📊 الأكثر تتويجًا", callback_data=f"trt:{kind}")]]
+            nav = _pager_row(f"trp:{kind}", 0, len(pages))
+            if nav:
+                kb.append(nav)
+            kb.append(_back_row("tr"))
+            await _edit(query, pages[0], InlineKeyboardMarkup(kb))
+
+        # --- الكورة المصرية ---
+        elif cb == "eg":
+            await _edit(query, EGYPT_MENU_TEXT, egypt_menu_markup())
+        elif cb == "eg:main":
+            await _edit(query, EG_OVERVIEW_TEXT,
+                        InlineKeyboardMarkup([_back_row("eg")]))
+        elif cb.startswith("eg:champ:"):
+            page = int(cb.split(":")[2])
+            await _edit(query, EG_CHAMP_PAGES[page],
+                        _list_markup("eg:champ", page, len(EG_CHAMP_PAGES), "eg"))
+        elif cb == "eg:scorers":
+            await _edit(query, EG_SCORERS_TEXT,
+                        InlineKeyboardMarkup([_back_row("eg")]))
+        elif cb == "eg:derby":
+            await _edit(query, EG_DERBY_TEXT,
+                        InlineKeyboardMarkup([_back_row("eg")]))
+        elif cb == "eg:legends":
+            await _edit(query, EG_LEGENDS_TEXT,
+                        InlineKeyboardMarkup([_back_row("eg")]))
+
+        # --- أرقام ومعلومة ---
+        elif cb.startswith("rec:"):
+            page = int(cb.split(":")[1])
+            await _edit(query, RECORD_PAGES[page],
+                        _list_markup("rec", page, len(RECORD_PAGES), "cat:records"))
+        elif cb == "random":
+            fact = random.choice(data.RANDOM_FACTS)
+            kb = [[InlineKeyboardButton("🎲 معلومة تانية", callback_data="random")],
+                  _back_row("cat:records")]
+            await _edit(query, fact, InlineKeyboardMarkup(kb))
+    except Exception:
+        logger.exception("خطأ أثناء معالجة زر %s", cb)
+        try:
+            await query.answer("حصلت مشكلة، جرّب تاني 🙂", show_alert=True)
+        except Exception:
+            pass
+
+
+async def unknown_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أي نص مكتوب مش أمر: لو كان في وضع بحث قديم، نفّذ البحث،
+    غير كده رد توجيهي — اكتب /start للقائمة. مفيش لوحة أزرار ثابتة."""
+    text = (update.message.text or "").strip()
+
+    if context.user_data.pop("awaiting_search", False):
+        results = search_all(text)
+        if not results:
+            await update.message.reply_text(
+                f"😕 ملقيتش «{text}» في الموسوعة.\n"
+                "جرّب اسم تاني، أو اكتب الاسم كامل، أو شوف الأقسام من /start."
+            )
+            return
+        shown = results[:5]
+        lines = [f"🔍 نتائج البحث عن «{text}»:"]
+        kb = []
+        for n, (label, cb) in enumerate(shown, 1):
+            lines.append(f"{n}. {label}")
+            kb.append([InlineKeyboardButton(label, callback_data=cb)])
+        if len(results) > len(shown):
+            lines.append(f"\n📌 وفي {len(results) - len(shown)} نتائج كمان — ضيّق كلمة البحث.")
+        kb.append(_back_row("menu"))
+        await update.message.reply_text("\n".join(lines),
+                                        reply_markup=InlineKeyboardMarkup(kb))
+        return
+
+    # أي نص تاني (منهم نصوص أزرار اللوحة القديمة): رد توجيهي بسيط.
+    await update.message.reply_text(
+        "⚽ أنا بوت موسوعة كورة — اكتب /start للقائمة الرئيسية، "
+        "أو ابحث بـ /search الاسم."
+    )
+
+
+def main():
+    token = os.environ.get("BOT_TOKEN")
+    if not token:
+        raise SystemExit("❌ لازم تحط التوكن في متغير البيئة BOT_TOKEN قبل التشغيل.")
+    app = Application.builder().token(token).build()
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("menu", menu_cmd))
+    app.add_handler(CommandHandler("help", help_cmd))
+    app.add_handler(CommandHandler("worldcup", worldcup_cmd))
+    app.add_handler(CommandHandler("ucl", ucl_cmd))
+    app.add_handler(CommandHandler("ballondor", ballondor_cmd))
+    app.add_handler(CommandHandler("legends", legends_cmd))
+    app.add_handler(CommandHandler("egypt", egypt_cmd))
+    app.add_handler(CommandHandler("leagues", leagues_cmd))
+    app.add_handler(CommandHandler("tournaments", tournaments_cmd))
+    app.add_handler(CommandHandler("coaches", coaches_cmd))
+    app.add_handler(CommandHandler("clubs", clubs_cmd))
+    app.add_handler(CommandHandler("records", records_cmd))
+    app.add_handler(CommandHandler("random", random_cmd))
+    app.add_handler(CommandHandler("search", search_cmd))
+    app.add_handler(CallbackQueryHandler(on_button))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, unknown_text))
+    logger.info("موسوعة الكورة شغالة")
+    app.run_polling()
+
+
+if __name__ == "__main__":
+    main()

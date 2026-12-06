@@ -21,7 +21,16 @@ import logging
 import os
 import random
 import re
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
+
+
+def _cairo_today():
+    """تاريخ اليوم بتوقيت القاهرة (السيرفر شغال UTC)."""
+    try:
+        return datetime.now(ZoneInfo("Africa/Cairo")).date()
+    except Exception:
+        return date.today()
 
 from telegram import (
     InlineKeyboardButton,
@@ -85,7 +94,7 @@ USERS = _load_users()
 def _touch_user(user, count_start=False):
     """سجّل تفاعل: إنشاء أو تحديث سجل المستخدم + عدّاد التفاعلات.
     count_start=True لما يكون التفاعل ضغطة /start (أو /menu)."""
-    today = date.today().isoformat()
+    today = _cairo_today().isoformat()
     key = str(user.id)
     rec = USERS.get(key)
     if rec is None:
@@ -981,7 +990,7 @@ def _top_board_text() -> str:
 def _today_fact(d=None) -> str:
     """معلومة اليوم: حتمية من يوم السنة، فكل المستخدمين يشوفوا
     نفس المعلومة في نفس اليوم."""
-    d = d or date.today()
+    d = d or _cairo_today()
     return data.RANDOM_FACTS[d.timetuple().tm_yday % len(data.RANDOM_FACTS)]
 
 
@@ -1852,12 +1861,12 @@ async def transfers_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 def _player_of_the_day(d=None) -> dict:
     """لاعب اليوم: حتمي من يوم السنة، فكل المستخدمين يشوفوا
     نفس اللاعب في نفس اليوم."""
-    d = d or date.today()
+    d = d or _cairo_today()
     return data.PLAYERS[d.timetuple().tm_yday % len(data.PLAYERS)]
 
 
 def _player_of_the_day_text(d=None) -> str:
-    d = d or date.today()
+    d = d or _cairo_today()
     return (
         "━━━ 🌟 لاعب اليوم ━━━\n"
         f"📅 {d.strftime('%d/%m/%Y')}\n\n"
@@ -2896,7 +2905,7 @@ def _birthdays_text(d=None) -> str:
     الأحياء: الاسم + السن اللي بيكملوه النهاردة (سنة اليوم − سنة الميلاد).
     المتوفون: في قسم «ذكرى ميلاد» منفصل بس لو فيه حد منهم النهاردة.
     حتمية بتاريخ اليوم، فكل المستخدمين يشوفوا نفس البطاقة."""
-    d = d or date.today()
+    d = d or _cairo_today()
     lines = [
         "━━━ 🎂 أعياد ميلاد اليوم ━━━",
         "",
@@ -2936,7 +2945,7 @@ def _onthisday_text(d=None) -> str:
     """بطاقة «في مثل هذا اليوم»: أحداث ON_THIS_DAY_EVENTS اللي
     شهرها ويومها بيساووا النهاردة، مرتبة بالسنة من الأقدم للأحدث.
     لو مفيش حدث النهاردة، البطاقة بتقول كده بصراحة."""
-    d = d or date.today()
+    d = d or _cairo_today()
     lines = [
         "━━━ 📅 في مثل هذا اليوم ━━━",
         "",

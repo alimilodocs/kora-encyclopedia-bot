@@ -6681,41 +6681,67 @@ def services_markup() -> InlineKeyboardMarkup:
 
 
 # ------------------------------------------------------------------ بحث من الإنترنت /web
-# بحث مجاني من غير أي مفتاح API ولا خدمة مدفوعة:
-# المصدر الأساسي: ويكيبيديا العربية (أول 5 نتائج).
-# المصدر الثانوي: DuckDuckGo Instant Answer (إجابة مختصرة لو موجودة).
+# بحث مجاني من غير أي مفتاح API ولا خدمة مدفوعة، وبيجاوب زي محرك بحث:
+# المصدر الأساسي: DuckDuckGo HTML (lite) — نتائج ويب حقيقية بمقتطفات
+#   بتجاوب على الأسئلة مباشرة (مثال: «من هي زوجه هاري كين» →
+#   كاتي كين / كيت جودلاند، متجوزين 19 يونيو 2019).
+#   بيترجع أول 3 نتائج بس — عنوان + سطر مقتطف + لينك حقيقي.
+# البديل: لو DuckDuckGo رجّع صفر نتائج أو فشل، ملخص ويكيبيديا العربية
+#   (REST summary) لأقرب مقال — ملخص واحد نضيف + لينك، مش قائمة نتائج.
+# بونص: سطر «إجابة سريعة» من DuckDuckGo Instant Answer لو موجود بس.
 # تُدرَج في bot.py مباشرة قبل `def main():` — نص عادي فقط، بدون parse_mode.
 WEB_USAGE = (
     "━━━ 🌐 بحث من الإنترنت ━━━\n\n"
     "ابحث في الإنترنت عن أي حاجة — كورة أو غير كورة.\n\n"
     "مثال:\n"
+    "/web من هي زوجه هاري كين\n"
     "/web كأس العالم 2026\n"
-    "/web محمد صلاح\n"
-    "/web ريال مدريد\n\n"
+    "/web محمد صلاح\n\n"
     "من غير كلمة بحث هيطلب منك تكتبها."
 )
 
 WEB_PROMPT = (
     "━━━ 🌐 بحث من الإنترنت ━━━\n\n"
     "اكتب كلمة البحث اللي عايز تدور عليها في الإنترنت 👇\n"
-    "مثال: كأس العالم 2026"
+    "مثال: من هي زوجه هاري كين"
 )
 
-_WIKI_SEARCH_URL = (
-    "https://ar.wikipedia.org/w/api.php"
-    "?action=query&list=search&format=json&srlimit=5&srsearch="
-)
+_DDG_LITE_URL = "https://html.duckduckgo.com/html/?q="
+_DDG_LITE_KL = "&kl=ar-eg"
 _DDG_URL = (
     "https://api.duckduckgo.com/?format=json&no_html=1&skip_disambig=1&q="
 )
+_WIKI_OPENSEARCH_URL = (
+    "https://ar.wikipedia.org/w/api.php"
+    "?action=opensearch&limit=1&format=json&search="
+)
+_WIKI_SUMMARY_URL = "https://ar.wikipedia.org/api/rest_v1/page/summary/"
 
+# User-Agent لمتصفح حقيقي — DuckDuckGo HTML بيطلع صفحة تحقق (anomaly)
+# للطلبات اللي الـUser-Agent بتاعها مختصر أو شكله بوت.
+_DDG_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+)
 # User-Agent وصفي — ويكيبيديا بترفض الطلبات من غيره (403).
 _WEB_USER_AGENT = (
     "KoraEncyclopediaBot/1.0 (Telegram bot; contact: t.me/KoraEncyclopediaBot)"
 )
 
+_WEB_MAX_RESULTS = 3
+_WEB_SNIPPET_LEN = 200
 
-def _web_client():
+# نتيجة DuckDuckGo HTML:
+#   <a class="result__a" href="//duckduckgo.com/l/?uddg=<URL مشفرة>">العنوان</a>
+#   <a class="result__snippet" href="...">المقتطف</a>
+_RE_DDG_LINK = re.compile(
+    r'<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', re.S)
+_RE_DDG_SNIPPET = re.compile(
+    r'<a[^>]*class="result__snippet"[^>]*>(.*?)</a>', re.S)
+_RE_TAG = re.compile(r"<[^>]*>")
+
+
+def _web_client(user_agent: str = _WEB_USER_AGENT):
     """httpx client للبحث — البروكسي وحزمة شهادات الـCA بيتاخدوا من
     البيئة صراحةً (من غير trust_env) عشان httpx 0.29 بيقع في NO_PROXY
     لو فيه عناوين IPv6 بين أقواس مربعة. من غير بروكسي في البيئة
@@ -6730,106 +6756,205 @@ def _web_client():
             verify = bundle
             break
     return httpx.AsyncClient(
-        timeout=10.0,
-        headers={"User-Agent": _WEB_USER_AGENT},
+        timeout=15.0,
+        headers={"User-Agent": user_agent},
         trust_env=False,
         proxy=proxy or None,
         verify=verify,
     )
 
 
-def _web_clean_snippet(snippet: str) -> str:
-    """نضّف مقتطف ويكيبيديا: شيل وسوم HTML وفك الكيانات، وقصّه عند 220 حرف."""
-    text = re.sub(r"<[^>]*>", "", snippet or "")
-    text = html.unescape(text).strip()
-    if len(text) > 220:
-        text = text[:220].rstrip() + "…"
-    return text
+def _web_clean(text: str, limit: int = 0) -> str:
+    """نضّف نص من HTML: شيل الوسوم وفك الكيانات، وقصّه عند limit لو > 0."""
+    clean = _RE_TAG.sub("", text or "")
+    clean = html.unescape(clean).strip()
+    if limit and len(clean) > limit:
+        clean = clean[:limit].rstrip()
+    return clean
 
 
-async def _web_fetch(client, url: str):
-    """جيب JSON من URL — أي خطأ شبكة أو رد مش سليم بيرجع None بدل ما يوقع البوت."""
+def _web_real_url(href: str) -> str:
+    """فك لينك إعادة توجيه DuckDuckGo //duckduckgo.com/l/?uddg=<URL>
+    للينك الحقيقي. أي لينك تاني بيرجع زي ما هو (من غير //)."""
+    href = html.unescape(href or "").strip()
+    if not href:
+        return ""
+    if href.startswith("//"):
+        href = "https:" + href
+    if "duckduckgo.com/l/" in href:
+        try:
+            params = urllib.parse.parse_qs(
+                urllib.parse.urlparse(href).query)
+            real = params.get("uddg", [""])[0]
+            if real:
+                return urllib.parse.unquote(real).strip()
+        except Exception:
+            pass
+        return ""
+    return href
+
+
+def _web_parse_ddg(html_text: str) -> list:
+    """حلّل صفحة نتائج DuckDuckGo HTML (regex بس، من غير مكتبات):
+    بيرجع لحد 3 نتائج {title, snippet, url} — اللينكات الحقيقية
+    بعد فك إعادة التوجيه. صفحة التحقق (anomaly) أو صفحة فاضية
+    بترجع [] فالبديل (ويكيبيديا) يشتغل."""
+    if not html_text or "anomaly" in html_text:
+        return []
+    anchors = _RE_DDG_LINK.findall(html_text)
+    snippets = _RE_DDG_SNIPPET.findall(html_text)
+    results = []
+    for i, (href, raw_title) in enumerate(anchors):
+        if len(results) >= _WEB_MAX_RESULTS:
+            break
+        title = _web_clean(raw_title)
+        if not title:
+            continue
+        url = _web_real_url(href)
+        if not url or "duckduckgo.com" in url:
+            continue
+        snippet = _web_clean(snippets[i], _WEB_SNIPPET_LEN) if i < len(snippets) else ""
+        results.append({"title": title, "snippet": snippet, "url": url})
+    return results
+
+
+async def _web_fetch_text(client, url: str):
+    """جيب نص من URL — أي خطأ شبكة أو رد مش سليم بيرجع None بدل ما يوقع البوت."""
     try:
         resp = await client.get(url)
-        resp.raise_for_status()
+        if resp.status_code != 200:
+            return None
+        return resp.text
+    except Exception:
+        return None
+
+
+async def _web_fetch_json(client, url: str):
+    """جيب JSON من URL — أي خطأ شبكة أو رد مش سليم بيرجع None."""
+    try:
+        resp = await client.get(url)
+        if resp.status_code != 200:
+            return None
         return resp.json()
     except Exception:
         return None
 
 
-async def _web_search(query: str, client=None):
-    """ابحث في ويكيبيديا العربية + DuckDuckGo في نفس الوقت.
+async def _web_wiki_fallback(query: str, client):
+    """بديل ويكيبيديا: أقرب مقال (opensearch) + ملخصه (REST summary).
+    بيرجع {title, extract, url} أو None."""
+    search = await _web_fetch_json(
+        client, _WIKI_OPENSEARCH_URL + urllib.parse.quote(query))
+    titles = []
+    try:
+        titles = (search or [])[1] or []
+    except Exception:
+        titles = []
+    if not titles:
+        return None
+    title = titles[0]
+    summary = await _web_fetch_json(
+        client, _WIKI_SUMMARY_URL + urllib.parse.quote(title))
+    if not summary:
+        return None
+    extract = _web_clean(summary.get("extract") or "", 400)
+    if not extract:
+        return None
+    return {
+        "title": (summary.get("title") or title).strip(),
+        "extract": extract,
+        "url": ("https://ar.wikipedia.org/wiki/"
+                + urllib.parse.quote(title.replace(" ", "_"))),
+    }
 
-    بيرجع (wiki_results, ddg) أو None لو المصدرين فشلوا خالص.
-    wiki_results: قائمة {title, snippet, url} — فاضية لو مفيش نتائج.
-    ddg: {text, url} أو None لو مفيش إجابة مختصرة.
+
+async def _web_search(query: str, client=None):
+    """ابحث في الويب زي محرك بحث.
+
+    بيرجع dict فيه:
+      results: قائمة {title, snippet, url} من DuckDuckGo (حد أقصى 3)
+               — فاضية لو مفيش نتائج.
+      quick: {text, url} من DuckDuckGo Instant Answer أو None.
+      wiki: {title, extract, url} من ويكيبيديا أو None (بديل بس).
+    بيرجع None لو كل المصادر فشلت خالص (مشكلة شبكة).
     client: httpx.AsyncClient جاهز (للاختبارات) — لو None بيتعمل واحد جديد.
     """
     own_client = client is None
     if own_client:
         try:
-            client = _web_client()
+            client = _web_client(_DDG_USER_AGENT)
         except Exception:
             return None
     try:
-        wiki_data, ddg_data = await asyncio.gather(
-            _web_fetch(client, _WIKI_SEARCH_URL + urllib.parse.quote(query)),
-            _web_fetch(client, _DDG_URL + urllib.parse.quote(query)),
+        ddg_html, ddg_data = await asyncio.gather(
+            _web_fetch_text(
+                client, _DDG_LITE_URL + urllib.parse.quote(query) + _DDG_LITE_KL),
+            _web_fetch_json(client, _DDG_URL + urllib.parse.quote(query)),
         )
     except Exception:
         return None
     finally:
         if own_client:
             await client.aclose()
-    if wiki_data is None and ddg_data is None:
+    if ddg_html is None and ddg_data is None:
         return None
-    wiki = []
-    for item in ((wiki_data or {}).get("query", {}) or {}).get("search", [])[:5]:
-        title = (item.get("title") or "").strip()
-        if not title:
-            continue
-        wiki.append({
-            "title": title,
-            "snippet": _web_clean_snippet(item.get("snippet") or ""),
-            "url": ("https://ar.wikipedia.org/wiki/"
-                    + urllib.parse.quote(title.replace(" ", "_"))),
-        })
-    ddg = None
+    results = _web_parse_ddg(ddg_html or "")
+    quick = None
     abstract = ((ddg_data or {}).get("AbstractText") or "").strip()
     if abstract:
-        ddg = {
-            "text": abstract,
+        quick = {
+            "text": _web_clean(abstract, 400),
             "url": (ddg_data or {}).get("AbstractURL") or "",
-            "source": (ddg_data or {}).get("AbstractSource") or "",
         }
-    return wiki, ddg
+    wiki = None
+    if not results:
+        # DuckDuckGo مجابش حاجة (أو صفحة تحقق) — جرّب ملخص ويكيبيديا.
+        try:
+            wiki_client = _web_client(_WEB_USER_AGENT)
+        except Exception:
+            wiki_client = None
+        if wiki_client is not None:
+            try:
+                wiki = await _web_wiki_fallback(query, wiki_client)
+            except Exception:
+                wiki = None
+            finally:
+                await wiki_client.aclose()
+        if wiki is None and quick is None:
+            return {"results": [], "quick": None, "wiki": None}
+    return {"results": results, "quick": quick, "wiki": wiki}
 
 
-def _web_search_text(query: str, wiki, ddg) -> str:
-    """نسّق نتائج بحث الويب بنفس ستايل البوت: نص عادي، فواصل، قيمة في كل سطر."""
+def _web_search_text(query: str, result: dict) -> str:
+    """نسّق نتائج بحث الويب بنفس ستايل البوت: نص عادي، فواصل،
+    نتيجة في كل بلوك (عنوان + سطر مقتطف + لينك) — من غير حشو."""
     lines = [
         "━━━ 🌐 بحث من الإنترنت ━━━",
         "",
         f"🔍 «{query}»",
         "",
     ]
+    for n, item in enumerate(result.get("results") or [], 1):
+        lines.append(f"{n}. {item['title']}")
+        if item["snippet"]:
+            lines.append(item["snippet"])
+        lines.append(f"🔗 {item['url']}")
+        lines.append("")
+    quick = result.get("quick")
+    if quick:
+        lines.append("━━━ 🌐 إجابة سريعة ━━━")
+        lines.append("")
+        lines.append(quick["text"])
+        if quick["url"]:
+            lines.append(f"🔗 {quick['url']}")
+        lines.append("")
+    wiki = result.get("wiki")
     if wiki:
         lines.append("━━━ 📖 ويكيبيديا ━━━")
         lines.append("")
-        for n, item in enumerate(wiki, 1):
-            lines.append(f"{n}. {item['title']}")
-            if item["snippet"]:
-                lines.append(item["snippet"])
-            lines.append(f"🔗 {item['url']}")
-            lines.append("")
-    if ddg:
-        lines.append("━━━ 🌐 إجابة سريعة ━━━")
-        lines.append("")
-        lines.append(ddg["text"])
-        if ddg["url"]:
-            lines.append(f"🔗 {ddg['url']}")
-        if ddg["source"]:
-            lines.append(f"المصدر: {ddg['source']}")
+        lines.append(wiki["title"])
+        lines.append(wiki["extract"])
+        lines.append(f"🔗 {wiki['url']}")
         lines.append("")
     lines.append("━━━━━━━━━━━━━━━━━")
     lines.append("💡 للبحث في الموسوعة نفسها: /search الاسم")
@@ -6849,20 +6974,19 @@ async def _send_web_results(message, query: str):
             reply_markup=back_markup(),
         )
         return
-    wiki, ddg = result
-    if not wiki and not ddg:
+    if not result.get("results") and not result.get("quick") and not result.get("wiki"):
         await message.reply_text(
             f"😕 مفيش نتائج عن «{query}» في الإنترنت.\n"
             "جرّب كلمة بحث تانية.",
             reply_markup=back_markup(),
         )
         return
-    await _reply(message, _web_search_text(query, wiki, ddg),
+    await _reply(message, _web_search_text(query, result),
                  reply_markup=back_markup())
 
 
 async def web_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """/web — بحث مجاني في الإنترنت (ويكيبيديا العربية + DuckDuckGo).
+    """/web — بحث مجاني في الإنترنت (DuckDuckGo + ويكيبيديا كبديل).
     /web <كلمة البحث> أو /web لوحده وبعدين اكتب كلمة البحث.
     بحث الموسوعة نفسه لسه شغال زي ما هو في /search.
     """

@@ -7215,20 +7215,275 @@ async def _web_search(query: str, client=None, wiki_client=None):
 def _web_search_text(query: str, answer: dict) -> str:
     """نسّق إجابة بحث الويب الواحدة: السؤال + المقتطف (لحد 280 حرف
     مقصوص عند نهاية جملة) + سطر المصدر بلينك واحد بس. نص عادي،
-    من غير قوائم ولا أقسام زيادة — الإجابة وبس."""
+    من غير قوائم ولا أقسام زيادة — الإجابة وبس.
+    لو answer فيها encyc=True، سطر المصدر بيبقى «📚 من موسوعة البوت»
+    من غير لينك (الإجابة من بيانات البوت الموثقة مش من النت)."""
     text = (answer.get("snippet") or "").strip()
     if not text:
         text = (answer.get("title") or "").strip()
     text = _web_trim_sentence(text)
-    domain = _web_domain(answer.get("url") or "")
+    if answer.get("encyc"):
+        source = "📚 من موسوعة البوت"
+    else:
+        domain = _web_domain(answer.get("url") or "")
+        source = f"🔗 المصدر: {domain} — {answer.get('url') or ''}"
     lines = [
         f"🌐 «{query}»",
         "",
         text,
         "",
-        f"🔗 المصدر: {domain} — {answer.get('url') or ''}",
+        source,
     ]
     return "\n".join(lines).rstrip() + "\n"
+
+
+# ------------------------------------------------------------ /web — الموسوعة أولاً
+# سؤال كروي بإجابة موثقة في بيانات البوت بيجاوب من الموسوعة
+# مباشرة من غير ما يروح للنت — مقتطفات النت ساعات بتفشل في
+# تسمية الإجابة (مثال: «هداف كاس العالم 2026» رجّع مقال عن
+# البطولة من غير ما يسمّي مبابي، مع إن الموسوعة عارفة إنه
+# سجل 10 أهداف). الراوتر محافظ جدًا: بيرجع None لأي سؤال مش
+# متأكد منه، وساعتها سلسلة الويب بتشتغل عادي. مبيخترعش أي رقم:
+# أي سنة أو موسم مش موجود في البيانات بيرجع None.
+
+_WEB_QUESTION_PREFIXES = (
+    "من هو", "من هي", "من هم", "ما هو", "ما هي", "ما", "مين", "ايه",
+    "معلومات عن", "معلومات", "ابحث عن", "بحث عن", "عن",
+    "اللاعب", "النادي", "المنتخب", "منتخب", "نادي",
+)
+
+_WEB_LEAGUE_WORDS = {
+    "انجليزي": "الدوري الإنجليزي",
+    "اسباني": "الدوري الإسباني",
+    "ايطالي": "الدوري الإيطالي",
+    "الماني": "الدوري الألماني",
+    "فرنسي": "الدوري الفرنسي",
+    "مصري": "الدوري المصري",
+    "سعودي": "الدوري السعودي",
+    "هولندي": "الدوري الهولندي",
+    "برتغالي": "الدوري البرتغالي",
+    "تركي": "الدوري التركي",
+}
+
+_WC_BY_YEAR = {e["year"]: e for e in data.WC_EDITIONS}
+_BD_BY_YEAR = {y: (w, c) for y, w, c in data.BALLON_DOR}
+
+
+def _web_year(text: str):
+    """أول سنة (4 أرقام) في النص، أو None."""
+    m = re.search(r"\b(19\d{2}|20\d{2})\b", text or "")
+    return int(m.group(1)) if m else None
+
+
+def _web_season_key(season: str):
+    """حوّل «2025–26» أو «2017-18» لمفتاح (سنة البداية، سنة النهاية)."""
+    s = (season or "").replace("–", "-").replace("—", "-")
+    m = re.match(r"(\d{4})-(\d{2,4})", s.strip())
+    if not m:
+        return None
+    start = int(m.group(1))
+    end = int(m.group(2))
+    if end < 100:
+        end += 2000
+    return (start, end)
+
+
+_UCL_SCORER_BY_SEASON = {}
+for _e in data.UCL_TOP_SCORERS:
+    _k = _web_season_key(_e.get("season"))
+    if _k:
+        _UCL_SCORER_BY_SEASON[_k] = _e
+
+_EGYPT_CHAMPIONS = {}
+for _s, _c in data.EGYPT_LEAGUE.get("recent_champions", []):
+    _k = _web_season_key(_s)
+    if _k:
+        _EGYPT_CHAMPIONS[_k] = (_s, _c)
+
+
+def _web_strip_question(query: str) -> str:
+    """شيل كلمات السؤال من أول النص («من هو»، «معلومات عن»...)
+    عشان يتبقى الاسم أو الموضوع بس — لمطابقة الأسماء."""
+    q = re.sub(r"\s+", " ", _web_normalize_ar(query or "")).strip()
+    prefixes = sorted(_WEB_QUESTION_PREFIXES, key=len, reverse=True)
+    changed = True
+    while changed:
+        changed = False
+        for p in prefixes:
+            if q == p:
+                return ""
+            if q.startswith(p + " "):
+                q = q[len(p):].strip()
+                changed = True
+                break
+    return q
+
+
+def _web_titles_count(text: str):
+    """عدد الألقاب من نص زي «5 ألقاب» أو «لقبان» أو «لقب واحد»؛
+    0 لو «لم يفز بها»؛ None لو النص مش بيتفك."""
+    n = _web_normalize_ar(text or "")
+    if "لم يفز" in n or "لا القاب" in n:
+        return 0
+    if "لقب واحد" in n:
+        return 1
+    if "لقبان" in n:
+        return 2
+    # «5 ألقاب» أو «16 لقبًا»: الجمع «ألقاب» جذره «لقاب» مش «لقب»،
+    # فالنمط بيقبل الاتنين (مع «ال» التعريف الاختيارية).
+    m = re.search(r"(\d+)\s*ا?لقا?ب", n)
+    return int(m.group(1)) if m else None
+
+
+def _web_titles_phrase(count):
+    """صياغة عدد الألقاب بالعربي: لقب واحد / لقبان / N ألقاب."""
+    if count is None:
+        return None
+    if count == 0:
+        return "لم يفز بها"
+    if count == 1:
+        return "لقب واحد"
+    if count == 2:
+        return "لقبان"
+    if count <= 10:
+        return f"{count} ألقاب"
+    return f"{count} لقبًا"
+
+
+def _web_player_summary(p: dict) -> str:
+    """سطر واحد مختصر عن لاعب: المركز + النادي الحالي (أو آخر نادٍ
+    للمعتزل) + إجمالي الأهداف + عدد الكرات الذهبية لو فيه."""
+    clubs = (p.get("clubs") or "")
+    last = clubs.split("،")[-1].strip() if clubs else ""
+    last = re.sub(r"\s*\([^)]*\)\s*$", "", last).strip()
+    label = "النادي الحالي" if p.get("retired") is None else "آخر نادٍ"
+    parts = [f"{p['name']} — {p.get('pos', '')}".strip()]
+    if last:
+        parts.append(f"{label}: {last}")
+    if p.get("goals"):
+        parts.append(f"الأهداف: {p['goals']}")
+    bd = _ballon_dor_count(p)
+    if bd:
+        parts.append(f"الكرة الذهبية: {bd} مرات")
+    return _web_trim_sentence(". ".join(parts) + ".")
+
+
+def _web_club_summary(c: dict) -> str:
+    """سطر واحد مختصر عن نادٍ: سنة التأسيس + ألقاب الدوري +
+    إجمالي البطولات الرسمية."""
+    parts = [f"{c['name']} — تأسس {c.get('founded', '؟')}"]
+    if c.get("league_name") and c.get("league_n") is not None:
+        parts.append(f"{c['league_name']} {c['league_n']} مرة")
+    if c.get("total_trophies") is not None:
+        parts.append(f"إجمالي البطولات الرسمية {c['total_trophies']}")
+    return _web_trim_sentence("، ".join(parts) + ".")
+
+
+def _web_nt_summary(t: dict) -> str:
+    """سطر واحد مختصر عن منتخب: ألقاب كأس العالم + البطولة
+    القارية + الهداف التاريخي."""
+    rest = []
+    wc = _web_titles_phrase(_web_titles_count(t.get("wc_text", "")))
+    if wc:
+        rest.append(f"كأس العالم: {wc}")
+    cont_raw = (t.get("cont_text") or "").strip()
+    comp = cont_raw.split("—")[0].strip() if "—" in cont_raw else ""
+    cont = _web_titles_phrase(_web_titles_count(cont_raw))
+    if comp and cont:
+        rest.append(f"{comp}: {cont}")
+    if t.get("top_scorer"):
+        rest.append(f"الهداف التاريخي: {t['top_scorer']}")
+    text = t["name"] + (" — " + "، ".join(rest) if rest else "")
+    return _web_trim_sentence(text + ".")
+
+
+def _web_encyc_answer(query: str):
+    """جاوب من بيانات الموسوعة الموثقة لو السؤال كروي بإجابة
+    مؤكدة عندنا — وإلا None (وساعتها بحث الويب بيشتغل).
+    مبيخترعش أي رقم: أي سنة أو موسم مش موجود في البيانات
+    بيرجع None."""
+    q = _web_normalize_ar(query or "")
+    year = _web_year(q)
+    has = lambda *words: any(w in q for w in words)
+
+    # أ. هداف نسخة من كأس العالم.
+    if "هداف" in q and has("كاس العالم", "مونديال") \
+            and "للانديه" not in q and year is not None:
+        ed = _WC_BY_YEAR.get(year)
+        if ed:
+            return f"هداف كأس العالم {year}: {ed['top_scorer']}."
+    # ب. بطل نسخة من كأس العالم.
+    if has("بطل", "فاز", "كسب") and has("كاس العالم", "مونديال") \
+            and "للانديه" not in q and year is not None:
+        ed = _WC_BY_YEAR.get(year)
+        if ed:
+            return (f"بطل كأس العالم {year}: {ed['winner']} — "
+                    f"فاز على {ed['runner_up']} {ed['score']}.")
+    # ج. هداف موسم من دوري أبطال أوروبا.
+    if "هداف" in q and has("دوري ابطال اوروبا", "ابطال اوروبا",
+                           "الشامبيونزليج", "دوري الابطال") \
+            and year is not None:
+        row = _UCL_SCORER_BY_SEASON.get((year, year + 1))
+        if row:
+            return (f"هداف دوري أبطال أوروبا موسم {row['season']}: "
+                    f"{row['scorer']} — {row['goals']} أهداف.")
+    # د. هداف / صانع موسم من دوري.
+    if year is not None and "الدوري" in q and has("هداف", "صانع", "اسيست"):
+        for word, name in _WEB_LEAGUE_WORDS.items():
+            if word not in q:
+                continue
+            rows = data.LEAGUE_SEASON_LEADERS.get(name)
+            if not rows:
+                return None
+            row = next(
+                (r for r in rows
+                 if _web_season_key(r.get("season")) == (year, year + 1)),
+                None)
+            if row is None:
+                return None
+            season = row["season"]
+            if "هداف" in q:
+                return (f"هداف {name} موسم {season}: "
+                        f"{row['scorer']} — {row['goals']} أهداف.")
+            if row.get("assister"):
+                return (f"أكثر صانع أهداف في {name} موسم {season}: "
+                        f"{row['assister']} — {row['assists']} تمريرات حاسمة.")
+            return None
+    # هـ. الفائز بالكرة الذهبية في سنة.
+    if has("الكره الذهبيه", "بالون دور") and year is not None:
+        winner = _BD_BY_YEAR.get(year)
+        if winner:
+            name, club = winner
+            if club and club != "—":
+                return f"الكرة الذهبية {year}: {name} — {club}."
+            return f"الكرة الذهبية {year}: {name}."
+    # و. بطل الدوري المصري في سنة (الموسم اللي خلص في السنة دي).
+    if has("بطل", "فاز", "كسب") and "الدوري" in q and "مصري" in q \
+            and year is not None:
+        found = _EGYPT_CHAMPIONS.get((year - 1, year))
+        if found:
+            season, champion = found
+            if champion.startswith("أُلغي"):
+                return f"الدوري المصري موسم {season}: {champion}."
+            return f"بطل الدوري المصري موسم {season}: {champion}."
+    # ز. لاعب / نادٍ / منتخب بالاسم — مطابقة تامة بس (بعد شيل
+    # كلمات السؤال)، عشان «من هي زوجه هاري كين» متغلطش وتجيب
+    # بطاقة هاري كين بدل ما تروح للنت.
+    name = _web_strip_question(query)
+    if name and len(name.split()) <= 4:
+        for p in data.PLAYERS:
+            names = [p["name"]] + p.get("aliases", [])
+            if any(_web_normalize_ar(n) == name for n in names):
+                return _web_player_summary(p)
+        for c in data.CLUBS:
+            names = [c["name"]] + c.get("aliases", [])
+            if any(_web_normalize_ar(n) == name for n in names):
+                return _web_club_summary(c)
+        for t in data.NATIONAL_TEAMS:
+            names = [t["name"]] + t.get("aliases", [])
+            if any(_web_normalize_ar(n) == name for n in names):
+                return _web_nt_summary(t)
+    return None
 
 
 async def _web_send_with_retry(message, text, reply_markup=None):
@@ -7245,7 +7500,20 @@ async def _web_send_with_retry(message, text, reply_markup=None):
 
 
 async def _send_web_results(message, query: str):
-    """نفّذ بحث الويب وابعت الإجابة الواحدة (مقسمة بأمان لو طويلة)."""
+    """نفّذ بحث الويب وابعت الإجابة الواحدة (مقسمة بأمان لو طويلة).
+    الموسوعة أولاً: لو السؤال الكروي ليه إجابة موثقة عندنا، الرد
+    بييجي منها مباشرة من غير ما يروح للنت."""
+    try:
+        encyc = _web_encyc_answer(query)
+    except Exception:
+        logger.exception("خطأ في إجابة الموسوعة عن %s", query)
+        encyc = None
+    if encyc is not None:
+        await _web_send_with_retry(
+            message,
+            _web_search_text(query, {"snippet": encyc, "url": "", "encyc": True}),
+            reply_markup=back_markup())
+        return
     try:
         result = await _web_search(query)
     except Exception:
@@ -7271,8 +7539,9 @@ async def _send_web_results(message, query: str):
 
 
 async def web_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """/web — بحث مجاني في الإنترنت بإجابة واحدة بس
-    (Bing ثم DuckDuckGo Lite ثم ويكيبيديا كبديل).
+    """/web — إجابة واحدة بس: الموسوعة أولاً للأسئلة الكروية
+    (بيانات موثقة)، وبعدين بحث الويب (Bing ثم DuckDuckGo Lite
+    ثم ويكيبيديا كبديل) لو الموسوعة معندهاش إجابة مؤكدة.
     /web <كلمة البحث> أو /web لوحده وبعدين اكتب كلمة البحث.
     بحث الموسوعة نفسه لسه شغال زي ما هو في /search.
     """

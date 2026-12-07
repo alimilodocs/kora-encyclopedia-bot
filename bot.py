@@ -7756,6 +7756,75 @@ async def _web_send_with_retry(message, text, reply_markup=None):
         await _reply(message, text, reply_markup=reply_markup)
 
 
+_GEMINI_URL = ("https://generativelanguage.googleapis.com/v1beta/models/"
+               "gemini-2.5-flash:generateContent")
+
+
+async def _web_ai_answer(question: str, facts_text: str, today_str: str,
+                         client=None):
+    """صياغة إجابة واحدة بالمصري من حقائق جاهزة عبر Gemini —
+    بيرجع نص الإجابة، أو None على أي فشل (مفيش مفتاح، خطأ شبكة،
+    429، رد فاضي) وساعتها المتصل بيستخدم المقتطف الأصلي من
+    غير ما المستخدم يشوف أي خطأ. الذكاء الاصطناعي مبيجاوبش
+    من معرفته أبدًا — بس من الحقائق المتزودة له في البرمبت،
+    ولو الحقائق مفيهاش الإجابة بيقول كده صراحة. client: httpx
+    جاهز (للاختبارات) — لو None بيتعمل واحد جديد. المفتاح
+    بيتقري من متغير البيئة GEMINI_API_KEY بس، ومبيتكتبش
+    ولا بيتسجل في أي مكان."""
+    key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+    if not key or not (question or "").strip() \
+            or not (facts_text or "").strip():
+        return None
+    prompt = (
+        "أنت مساعد بيجاوب بالعربي المصري، إجابة واحدة قصيرة بس.\n"
+        f"تاريخ النهاردة: {today_str}\n"
+        f"السؤال: {question}\n"
+        "الحقائق من المصادر:\n"
+        f"{facts_text}\n"
+        "القواعد:\n"
+        "1. جاوب بالعربي المصري في جملة أو جملتين بس.\n"
+        "2. استخدم الحقائق المكتوبة فوق بس — متستخدمش أي معرفة من عندك.\n"
+        "3. لو الحقائق مفيهاش إجابة السؤال، قول: مش لاقي إجابة مؤكدة في المصادر.\n"
+        "4. متخترعش أي أرقام أو تواريخ أو أسماء.\n"
+        "5. رجّع الإجابة بس، من غير أي مقدمة أو تنسيق أو سطر مصدر."
+    )
+    own_client = client is None
+    if own_client:
+        try:
+            client = _web_client(_WEB_USER_AGENT)
+        except Exception:
+            return None
+    try:
+        resp = await client.post(
+            _GEMINI_URL,
+            headers={"x-goog-api-key": key,
+                     "Content-Type": "application/json"},
+            json={"contents": [{"parts": [{"text": prompt}]}],
+                  "generationConfig": {"temperature": 0.2,
+                                       "maxOutputTokens": 300}},
+            timeout=20.0)
+        if resp.status_code != 200:
+            return None
+        payload = resp.json()
+        candidates = (payload or {}).get("candidates") or []
+        if not candidates:
+            return None
+        parts = ((candidates[0].get("content") or {}).get("parts") or [])
+        text = "".join(
+            p.get("text", "") for p in parts
+            if isinstance(p, dict) and p.get("text"))
+        text = text.strip()
+        return text or None
+    except Exception:
+        return None
+    finally:
+        if own_client:
+            try:
+                await client.aclose()
+            except Exception:
+                pass
+
+
 async def _send_web_results(message, query: str):
     """نفّذ بحث الويب وابعت الإجابة الواحدة (مقسمة بأمان لو طويلة).
     الموسوعة أولاً: لو السؤال الكروي ليه إجابة موثقة عندنا، الرد
@@ -7803,6 +7872,24 @@ async def _send_web_results(message, query: str):
             reply_markup=back_markup(),
         )
         return
+    # إجابات الويب بس هي اللي بتتصاغ بالذكاء الاصطناعي — الموسوعة
+    # وويكي بيانات إجاباتهم جاهزة ومظبوطة، فمبيعدّوش على Gemini
+    # أصلاً (توفير حصة، ومن غير إعادة صياغة ممكن تغلّط).
+    facts = (answer.get("snippet") or "").strip()
+    title = (answer.get("title") or "").strip()
+    if title:
+        facts = f"{title}\n{facts}".strip()
+    domain = _web_domain(answer.get("url") or "")
+    if domain:
+        facts = f"{facts}\n(المصدر: {domain})".strip()
+    try:
+        ai = await _web_ai_answer(query, facts, _web_date_answer())
+    except Exception:
+        logger.exception("خطأ في صياغة Gemini عن %s", query)
+        ai = None
+    if ai:
+        answer = dict(answer)
+        answer["snippet"] = ai
     await _web_send_with_retry(
         message, _web_search_text(query, answer),
         reply_markup=back_markup())

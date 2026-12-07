@@ -401,6 +401,8 @@ def h2h_markup() -> InlineKeyboardMarkup:
         kb.append(row)
     kb.append([InlineKeyboardButton("🔥 الأهلي × الزمالك في كل بطولة",
                                     callback_data="cairobycomp")])
+    kb.append([InlineKeyboardButton("👑 أكتر لاعب لعب كلاسيكو",
+                                    callback_data="clasicoapps")])
     kb.append(_back_row("menu"))
     return InlineKeyboardMarkup(kb)
 
@@ -631,7 +633,8 @@ def main_menu_markup() -> InlineKeyboardMarkup:
         [InlineKeyboardButton("🎯 هدافو الدوريات", callback_data="leaders")],
         [InlineKeyboardButton("⭐ مفضلتي", callback_data="myfavs")],
         [InlineKeyboardButton("🌍 خدمات", callback_data="cat:services")],
-        [InlineKeyboardButton("❓ مساعدة", callback_data="help")],
+        [InlineKeyboardButton("📖 دليل البوت", callback_data="guide"),
+         InlineKeyboardButton("❓ مساعدة", callback_data="help")],
     ]
     return InlineKeyboardMarkup(kb)
 
@@ -690,7 +693,15 @@ HELP_TEXT = (
     "أو شوف أفضل لاعب في كل موسم: /poty\n"
     "أو شوف هداف كاس العالم في كل نسخة: /wcscorers\n"
     "أو شوف أفضل لاعب في كل مونديال: /wcbest\n"
+    "أو شوف أفضل حارس في كل مونديال: /wcglove\n"
+    "أو شوف أكتر منتخب وصل لنهائي المونديال: /wcfinalteams\n"
+    "أو شوف أصغر وأكبر لاعب في المونديال: /wcyoungold\n"
+    "أو شوف أكتر لاعب شارك في نهائي كاس العالم: /wcfinalapps\n"
+    "أو شوف أفضل تشكيلة في كل مونديال: /wcbestxi\n"
     "أو شوف اللي فازوا بكاس العالم مرتين: /twotimewc\n"
+    "أو شوف أفضل لاعب في كل نسخة من أمم إفريقيا وكوبا واليورو: /tourneybest\n"
+    "أو شوف اللي فازوا بالكرة الذهبية مرتين أو أكتر: /multiballon\n"
+    "أو شوف تاريخ كاس العالم للأندية: /cwchistory\n"
     "أو شوف الكرة الذهبية بالتفصيل (أول 3 كل سنة): /ballondor\n"
     "أو شوف تشكيلة كل عقد: /decadexi\n"
     "أو شوف أكتر لاعب لعب ماتشات في التاريخ: /mostapps\n"
@@ -699,6 +710,7 @@ HELP_TEXT = (
     "أو شوف سجل مصر في كاس العالم: /egyptwc\n"
     "أو شوف أرقام لا تُكسر: /unbreakable\n"
     "أو شوف أرقام كاس العالم القياسية: /wcrecords\n"
+    "أو شوف أرقام قياسية للمنتخبات: /teamrecords\n"
     "أو شوف أسرع هدف في كل بطولة: /fastestgoals\n"
     "أو شوف أكتر لاعب فاز بدوري الأبطال: /mostucl\n"
     "أو شوف اللاعبين اللي لعبوا في 5 مونديالات: /fivewc\n"
@@ -713,6 +725,8 @@ HELP_TEXT = (
     "أو شوف نهائيات أمم إفريقيا: /afconfinals\n"
     "أو شوف أفضل لاعب إفريقي كل سنة: /africanpoty\n"
     "أو شوف مصر في كأس أمم إفريقيا: /egyptafcon\n"
+    "أو شوف سجل الأهلي في إفريقيا: /ahlycaf\n"
+    "أو شوف سجل الزمالك في إفريقيا: /zamalekcaf\n"
     "أو شوف أفضل 10 لاعبين في الدوري المصري: /egytop10\n"
     "أو شوف أرقام الدوري المصري القياسية: /egyleaguerecords\n"
     "أو شوف أطول سلسلة تهديف متتالية: /scoringstreak\n"
@@ -720,6 +734,10 @@ HELP_TEXT = (
     "أو شوف أكتر مدرب فاز بدوري الأبطال: /mostuclcoach\n"
     "أو شوف أفضل لاعب في دوري الأبطال كل موسم: /uclbest\n"
     "أو شوف أشهر 10 مباريات في تاريخ كاس العالم: /bestwcmatches\n"
+    "أو شوف أفضل 10 أهداف في تاريخ كاس العالم: /bestwcgoals\n"
+    "أو شوف أفضل 10 لاعبين في تاريخ المونديال: /bestwcplayers\n"
+    "أو شوف هدافو نهائيات دوري الأبطال: /uclfinalscorers\n"
+    "أو شوف أكتر لاعب لعب كلاسيكو: /clasicoapps\n"
     "أو شوف أغلى صفقة في التاريخ لكل مركز: /priciest\n"
     "أو شوف أوقات الصلاة: /pray\n"
     "أو شوف الطقس: /weather\n"
@@ -728,8 +746,156 @@ HELP_TEXT = (
     "أو استخدم الحاسبة: /calc\n"
     "أو اسمع نكتة مصرية: /joke\n"
     "أو شوف توقيت العالم: /worldclock\n"
-    "أو اقرأ الأذكار: /azkar"
+    "أو اقرأ الأذكار: /azkar\n"
+    "أو شوف دليل البوت بكل المميزات: /guide"
 )
+
+# دليل البوت — صفحتان (مولّدة من draft_guide.py؛ أعد توليدها وقياسها بعد أي تعديل)
+GUIDE_PAGES = [
+(
+    '━━━ 📖 دليل البوت (1/2) ━━━\n'
+    '\n'
+    'كل مميزات البوت متقسمة حسب القايمة 👇\n'
+    '\n'
+    '━━━ 🏆 بطولات ━━━\n'
+    '🏆 كاس العالم /worldcup\n'
+    '⭐ دوري الأبطال /ucl\n'
+    '🥇 الكرة الذهبية /ballondor\n'
+    '🏅 بطولات المنتخبات /tournaments\n'
+    '🌍 الدوريات الكبرى /leagues\n'
+    '⭐ نهائيات الأبطال /uclfinals\n'
+    '🏆 نهائيات المونديال /wcfinals\n'
+    '🏆 أبطال إفريقيا للأندية /caftitles\n'
+    '🏆 نهائيات أمم إفريقيا /afconfinals\n'
+    '📅 مونديال 2026 بالتفصيل /wc2026\n'
+    '📜 محطات في تاريخ الكورة /history\n'
+    '🏆 تاريخ كاس العالم للأندية /cwchistory\n'
+    '🏆 فرق نهائيات المونديال /wcfinalteams\n'
+    '⚽ هداف كل نسخة مونديال /wcscorers\n'
+    '⭐ أفضل لاعب في كل مونديال /wcbest\n'
+    '🏆 اللي فازوا بالمونديال مرتين /twotimewc\n'
+    '🌍 لاعبو الـ5 مونديالات /fivewc\n'
+    '📊 أرقام المونديال القياسية /wcrecords\n'
+    '🏆 أشهر 10 مباريات في المونديال /bestwcmatches\n'
+    '⚽ أجمل أهداف المونديال /bestwcgoals\n'
+    '⭐ أفضل لاعبي المونديال /bestwcplayers\n'
+    '⭐ تشكيلة أفضل لاعبي المونديال /wcbestxi\n'
+    '🧒 أصغر وأكبر لاعب في المونديال /wcyoungold\n'
+    '🧤 أفضل حارس في كل مونديال /wcglove\n'
+    '👥 أكتر لاعب لعب نهائيات مونديال /wcfinalapps\n'
+    '⭐ أفضل لاعب في كل بطولة /tourneybest\n'
+    '⚽ هداف الأبطال كل موسم /uclscorers\n'
+    '⭐ أفضل لاعب في الأبطال كل موسم /uclbest\n'
+    '⚽ هدافو نهائيات الأبطال /uclfinalscorers\n'
+    '👔 أكتر مدرب فاز بالأبطال /mostuclcoach\n'
+    '🥇 أفضل لاعب في كل موسم /poty\n'
+    '🥇 اللي فازوا بالكرة الذهبية أكتر من مرة /multiballon\n'
+    '\n'
+    '━━━ ⭐ لاعبين ━━━\n'
+    '⭐ أساطير الكورة /legends\n'
+    '🎲 لاعب عشوائي /randomplayer\n'
+    '🌟 لاعب اليوم /playeroftheday\n'
+    '🔍 بحث بالمركز /position\n'
+    '🌍 بحث بالجنسية /nationality\n'
+    '🌍 أفضل 10 لاعبين أفارقة /africanxi\n'
+    '🌍 أفضل 10 لاعبين عرب /arabxi\n'
+    '🌍 تشكيلة إفريقيا والعرب /africaarabxi\n'
+    '🧤 أفضل 10 حراس في التاريخ /topgk\n'
+    '🌍 تشكيلة العالم الحالية 2026 /worldxi2026\n'
+    '🥇 أفضل لاعب إفريقي كل سنة /africanpoty\n'
+    '👑 أكتر اللاعبين تتويجًا في التاريخ /decorated\n'
+    '🏟️ أكتر لاعب لعب ماتشات في التاريخ /mostapps\n'
+    '⭐ تشكيلة كل عقد /decadexi\n'
+    '🎂 أعياد ميلاد لاعبي الموسوعة النهاردة /birthdays\n'
+    '⭐ تشكيلة منتخب (أفضل 11) /ntxi\n'
+    '\n'
+    '━━━ 🏟️ أندية ومدربين ━━━\n'
+    '🏟️ أكبر الأندية /clubs\n'
+    '👔 أشهر المدربين /coaches\n'
+    '🏆 الفرق اللي فازت بالثلاثية /trebles\n'
+    '💰 أغلى الصفقات في التاريخ /transfers\n'
+    '💰 أغلى صفقة في التاريخ لكل مركز /priciest\n'
+    '📊 أرقام الأندية القياسية /teamrecords\n'
+    '🔴 سجل الأهلي في بطولات إفريقيا /ahlycaf\n'
+    '⚪ سجل الزمالك في بطولات إفريقيا /zamalekcaf\n'
+    '\n'
+    '━━━ 🇪🇬 الكورة المصرية ━━━\n'
+    '🇪🇬 الكورة المصرية /egypt\n'
+    '⭐ تشكيلة الدوري المصري عبر التاريخ /egyptxi\n'
+    '⚽ أفضل 10 هدافين في تاريخ الدوري /egyscorers\n'
+    '🇪🇬 سجل مصر في كاس العالم /egyptwc\n'
+    '🏆 مصر في كأس أمم إفريقيا /egyptafcon\n'
+    '⭐ أفضل 10 لاعبين في الدوري المصري /egytop10\n'
+    '📊 أرقام الدوري المصري القياسية /egyleaguerecords\n'
+    '🔴 الأهلي في مونديال الأندية /ahlywc\n'
+    '\n'
+    '━━━ 📊 أرقام ومعلومة ━━━\n'
+    '📊 الأرقام القياسية /records\n'
+    '💎 أرقام لا تُكسر /unbreakable\n'
+    '🔥 أطول سلسلة تهديف متتالية /scoringstreak\n'
+    '🎯 أكتر أهداف في ماتش واحد /onematch\n'
+    '⚡ أسرع هدف في كل بطولة /fastestgoals\n'
+    '👑 أكتر لاعب فاز بدوري الأبطال /mostucl\n'
+    '📅 في مثل هذا اليوم /onthisday\n'
+    '🛡️ أطول سلسلة بلا هزيمة في التاريخ /unbeaten\n'
+    '💥 أكبر نتائج في التاريخ /bigwins\n'
+    '👪 عائلات الكورة /families\n'
+    '🌟 تشكيلة الأحلام في التاريخ /dreamxi\n'
+    '\n'
+    '━━━ ⚖️ مقارنات ━━━\n'
+    '⚖️ مقارنة لاعبين /compare\n'
+    '⚖️ مقارنة أندية /compareclubs\n'
+    '⚖️ مقارنة منتخبات /comparenations\n'
+    '⚖️ مقارنة دوريات /compareleagues\n'
+    '⚖️ مقارنة مدربين /comparecoaches\n'
+    '🐐 ميسي ضد رونالدو بالتفصيل /messironaldo\n'
+    '\n'
+    '━━━ ⚔️ مواجهات مباشرة ━━━\n'
+    '⚔️ مواجهات مباشرة بين الفرق /h2h\n'
+    '🔥 الأهلي ضد الزمالك في كل بطولة /cairobycomp\n'
+    '👥 أكتر لاعب لعب الكلاسيكو /clasicoapps\n'
+    '\n'
+    '━━━ 🎯 هدافو الدوريات ━━━\n'
+    '🎯 هدافو الدوريات /leaders\n'
+    '🏆 الهداف التاريخي لكل دوري /alltime\n'
+    '⚽ أكتر جول في موسم واحد بكل دوري /seasonrecord\n'
+    '⚽ هداف كل منتخب عبر التاريخ /ntopscorers\n'
+    '\n'
+    '━━━ ⭐ مفضلتي ━━━\n'
+    '⭐ شوف مفضلتك /myfavs\n'
+    '➕ ضيف لاعب أو نادي للمفضلة /fav\n'
+    '\n'
+    '— (صفحة 1 من 2) دوس «التالي ▶️» عشان تكمل 👇'
+),
+(
+    '━━━ 📖 دليل البوت (2/2) ━━━\n'
+    '\n'
+    'كل مميزات البوت متقسمة حسب القايمة 👇\n'
+    '\n'
+    '━━━ 🌍 خدمات ━━━\n'
+    '🕌 أوقات الصلاة /pray\n'
+    '🌤️ الطقس /weather\n'
+    '💱 تحويل العملات /convert\n'
+    '📅 التاريخ الهجري /hijri\n'
+    '🧮 حاسبة /calc\n'
+    '😂 نكتة مصرية /joke\n'
+    '🕐 توقيت العالم /worldclock\n'
+    '📿 أذكار الصباح والمساء /azkar\n'
+    '\n'
+    '━━━ ✨ أوامر خاصة ━━━\n'
+    '⚽ القائمة الرئيسية /start\n'
+    '📋 القائمة الرئيسية /menu\n'
+    '❓ مساعدة سريعة /help\n'
+    '📖 دليل البوت /guide\n'
+    '🔍 بحث عن لاعب أو نادي /search\n'
+    '🎲 معلومة عشوائية /random\n'
+    '⚽ معلومة اليوم /today\n'
+    '🏅 لوحة الشرف /top\n'
+    '📊 إحصائيات البوت (لصاحب البوت بس) /stats\n'
+    '\n'
+    '— (صفحة 2 من 2) دي كل مميزات البوت ⚽'
+),
+]
 
 TOUR_MENU_TEXT = "━━━ 🏆 بطولات ━━━\nاختار البطولة من تحت 👇"
 CLUBS_MENU_TEXT = "━━━ 🏟️ أندية ومدربين ━━━\nاختار من تحت 👇"
@@ -768,8 +934,15 @@ def wc_menu_markup():
          InlineKeyboardButton("📊 أرقام كاس العالم القياسية", callback_data="wcrecords")],
         [InlineKeyboardButton("⭐ أفضل لاعب كل نسخة", callback_data="wcbest"),
          InlineKeyboardButton("🏆 فازوا بالمونديال مرتين", callback_data="twotimewc")],
+        [InlineKeyboardButton("🧤 أفضل حارس كل نسخة", callback_data="wcglove"),
+         InlineKeyboardButton("🏆 أكتر منتخب وصل للنهائي", callback_data="wcfinalteams")],
+        [InlineKeyboardButton("👶👴 أصغر وأكبر لاعب", callback_data="wcyoungold"),
+         InlineKeyboardButton("🏆 أكتر لاعب لعب نهائي", callback_data="wcfinalapps")],
+        [InlineKeyboardButton("⭐ أفضل تشكيلة كل مونديال", callback_data="wcbestxi")],
         [InlineKeyboardButton("🏆 مونديال 2026 بالتفصيل", callback_data="wc:2026detail")],
         [InlineKeyboardButton("🏆 أشهر 10 مباريات في المونديال", callback_data="bestwcmatches")],
+        [InlineKeyboardButton("⚽ أفضل 10 أهداف في المونديال", callback_data="bestwcgoals"),
+         InlineKeyboardButton("⭐ أفضل 10 لاعبين في المونديال", callback_data="bestwcplayers")],
         _back_row("cat:tour"),
     ])
 
@@ -782,6 +955,7 @@ def ucl_menu_markup():
         [InlineKeyboardButton("⚽ هداف كل موسم", callback_data="uclscorers")],
         [InlineKeyboardButton("⭐ أفضل لاعب كل موسم", callback_data="uclbest")],
         [InlineKeyboardButton("👔 أكتر مدرب فاز باللقب", callback_data="mostuclcoach")],
+        [InlineKeyboardButton("⚽ هدافو النهائيات", callback_data="uclfinalscorers")],
         _back_row("cat:tour"),
     ])
 
@@ -801,6 +975,8 @@ def tr_menu_markup():
          InlineKeyboardButton("🏆 كوبا أمريكا", callback_data="tr:copa")],
         [InlineKeyboardButton("🏆 نهائيات أمم إفريقيا", callback_data="afconfinals")],
         [InlineKeyboardButton("🏆 كأس أمم أوروبا", callback_data="tr:euro")],
+        [InlineKeyboardButton("⭐ أفضل لاعب في كل نسخة", callback_data="tourneybest"),
+         InlineKeyboardButton("🏆 تاريخ مونديال الأندية", callback_data="cwchistory")],
         [InlineKeyboardButton("⚽ هدافو المنتخبات", callback_data="ntopscorers")],
         [InlineKeyboardButton("⭐ تشكيلة منتخب (أفضل 11)", callback_data="ntxi")],
         _back_row("cat:tour"),
@@ -833,6 +1009,8 @@ def egypt_menu_markup():
         [InlineKeyboardButton("🇪🇬 مصر في كاس العالم", callback_data="egyptwc")],
         [InlineKeyboardButton("⭐ تشكيلة الدوري المصري عبر التاريخ", callback_data="egyptxi")],
         [InlineKeyboardButton("🏆 مصر في أمم إفريقيا", callback_data="egyptafcon")],
+        [InlineKeyboardButton("🔴 سجل الأهلي في إفريقيا", callback_data="ahlycaf"),
+         InlineKeyboardButton("⚪ سجل الزمالك في إفريقيا", callback_data="zamalekcaf")],
         [InlineKeyboardButton("⭐ أفضل 10 في الدوري المصري", callback_data="egytop10"),
          InlineKeyboardButton("📊 أرقام الدوري القياسية", callback_data="egyleaguerecords")],
         [InlineKeyboardButton("🔴 الأهلي في مونديال الأندية", callback_data="eg:ahlywc")],
@@ -861,6 +1039,7 @@ def records_menu_markup():
          InlineKeyboardButton("📅 في مثل هذا اليوم", callback_data="onthisday")],
         [InlineKeyboardButton("🛡️ أطول سلسلة بلا هزيمة", callback_data="unbeaten"),
          InlineKeyboardButton("💥 أكبر نتائج في التاريخ", callback_data="bigwins")],
+        [InlineKeyboardButton("🌍 أرقام قياسية للمنتخبات", callback_data="teamrecords")],
         [InlineKeyboardButton("👪 عائلات الكورة", callback_data="families")],
         [InlineKeyboardButton("🏆 الفرق اللي فازت بالثلاثية", callback_data="trebles"),
          InlineKeyboardButton("⚽ أكثر جول في موسم واحد", callback_data="seasonrecord")],
@@ -903,6 +1082,8 @@ def players_markup(page: int, ctx=None):
                                       callback_data="worldxi2026")])
     rows.append([InlineKeyboardButton("🥇 أفضل لاعب إفريقي كل سنة",
                                       callback_data="africanpoty")])
+    rows.append([InlineKeyboardButton("🥇 فازوا بالكرة الذهبية مرتين أو أكتر",
+                                      callback_data="multiballon")])
     rows.append([InlineKeyboardButton("🎲 لاعب عشوائي",
                                       callback_data="randomplayer")])
     rows += kb.inline_keyboard
@@ -1089,6 +1270,25 @@ async def menu_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(HELP_TEXT, reply_markup=back_markup())
+
+
+def _guide_markup(page: int) -> InlineKeyboardMarkup:
+    """أزرار التنقّل بين صفحتي الدليل + رجوع للرئيسية."""
+    row = []
+    if page > 0:
+        row.append(InlineKeyboardButton("◀️ السابق", callback_data="guide:0"))
+    if page < len(GUIDE_PAGES) - 1:
+        row.append(InlineKeyboardButton("التالي ▶️", callback_data="guide:1"))
+    kb = [row] if row else []
+    kb.append(_back_row("menu"))
+    return InlineKeyboardMarkup(kb)
+
+
+async def guide_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /guide — دليل البوت: كل المميزات متقسمة حسب القايمة."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(GUIDE_PAGES[0], reply_markup=_guide_markup(0))
 
 
 async def worldcup_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -2578,6 +2778,15 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await _edit(query, START_TEXT, main_menu_markup())
         elif cb == "help":
             await _edit(query, HELP_TEXT, back_markup())
+        elif cb == "guide":
+            await _edit(query, GUIDE_PAGES[0], _guide_markup(0))
+        elif cb.startswith("guide:"):
+            try:
+                page = int(cb.split(":")[1])
+            except (IndexError, ValueError):
+                page = 0
+            page = max(0, min(page, len(GUIDE_PAGES) - 1))
+            await _edit(query, GUIDE_PAGES[page], _guide_markup(page))
         elif cb == "today":
             await _edit(query, _today_text(),
                         InlineKeyboardMarkup([_back_row("menu")]))
@@ -2728,6 +2937,9 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         elif cb == "bigwins":
             await _edit(query, BIGWINS_CARD,
                         InlineKeyboardMarkup([_back_row("cat:records")]))
+        elif cb == "teamrecords":
+            await _edit(query, TEAM_RECORDS_TEXT,
+                        InlineKeyboardMarkup([_back_row("cat:records")]))
         elif cb == "messironaldo":
             await _edit(query, MESSI_RONALDO_CARD, back_markup())
 
@@ -2770,6 +2982,18 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         elif cb == "bestwcmatches":
             await _edit(query, BEST_WC_MATCHES_TEXT,
                         InlineKeyboardMarkup([_back_row("wc")]))
+        elif cb == "bestwcgoals":
+            await _edit(query, BEST_WC_GOALS_TEXT,
+                        InlineKeyboardMarkup([_back_row("wc")]))
+        elif cb == "bestwcplayers":
+            await _edit(query, BEST_WC_PLAYERS_TEXT,
+                        InlineKeyboardMarkup([_back_row("wc")]))
+        elif cb == "uclfinalscorers":
+            await _edit(query, UCL_FINAL_SCORERS_TEXT,
+                        InlineKeyboardMarkup([_back_row("ucl")]))
+        elif cb == "clasicoapps":
+            await _edit(query, CLASICO_APPS_TEXT,
+                        InlineKeyboardMarkup([_back_row("h2h")]))
 
         # --- التصنيفات الرئيسية ---
         elif cb == "families":
@@ -2855,6 +3079,25 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await _edit(query, TWOTIME_WC_TEXT,
                         InlineKeyboardMarkup([_back_row("wc")]))
 
+        elif cb == "wcglove":
+            await _edit(query, WC_GOLDEN_GLOVE_TEXT,
+                        InlineKeyboardMarkup([_back_row("wc")]))
+        elif cb == "wcfinalteams":
+            await _edit(query, WC_FINAL_TEAMS_TEXT,
+                        InlineKeyboardMarkup([_back_row("wc")]))
+        elif cb == "wcyoungold":
+            await _edit(query, WC_YOUNG_OLD_TEXT,
+                        InlineKeyboardMarkup([_back_row("wc")]))
+        elif cb == "wcfinalapps":
+            await _edit(query, WC_FINAL_APPS_TEXT,
+                        InlineKeyboardMarkup([_back_row("wc")]))
+        elif cb == "wcbestxi":
+            await _edit(query, WC_BEST_XI_PARTS[0], _wcbestxi_markup(0))
+        elif cb.startswith("wcbestxi:"):
+            page = int(cb.split(":")[1])
+            await _edit(query, WC_BEST_XI_PARTS[page],
+                        _wcbestxi_markup(page))
+
         elif cb == "wcrecords":
             await _edit(query, WC_RECORDS_TEXT,
                         InlineKeyboardMarkup([_back_row("wc")]))
@@ -2922,6 +3165,18 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
             page = int(cb.split(":")[1])
             await _edit(query, AFRICAN_POTY_PARTS[page],
                         _africanpoty_markup(page))
+        elif cb == "tourneybest":
+            await _edit(query, TOURNEYBEST_PARTS[0], _tourneybest_markup(0))
+        elif cb.startswith("tourneybest:"):
+            page = int(cb.split(":")[1])
+            await _edit(query, TOURNEYBEST_PARTS[page],
+                        _tourneybest_markup(page))
+        elif cb == "multiballon":
+            await _edit(query, MULTIBALLON_TEXT,
+                        InlineKeyboardMarkup([_back_row("cat:players")]))
+        elif cb == "cwchistory":
+            await _edit(query, CWCHISTORY_TEXT,
+                        InlineKeyboardMarkup([_back_row("cat:tour")]))
 
         # --- لاعبون / مدربون / أندية ---
 
@@ -3038,6 +3293,12 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
                         InlineKeyboardMarkup([_back_row("cat:egypt")]))
         elif cb == "egyleaguerecords":
             await _edit(query, EGY_LEAGUE_RECORDS_TEXT,
+                        InlineKeyboardMarkup([_back_row("cat:egypt")]))
+        elif cb == "ahlycaf":
+            await _edit(query, AHLY_CAF_TEXT,
+                        InlineKeyboardMarkup([_back_row("cat:egypt")]))
+        elif cb == "zamalekcaf":
+            await _edit(query, ZAMALEK_CAF_TEXT,
                         InlineKeyboardMarkup([_back_row("cat:egypt")]))
         elif cb == "eg:ahlywc":
             await _edit(query, AHLY_CWC_TEXT,
@@ -6368,6 +6629,748 @@ def services_markup() -> InlineKeyboardMarkup:
         _back_row("menu"),
     ])
 
+# ------------------------------------------------------------------
+# Group gB (EVERYTHING wave): /ahlycaf و/zamalekcaf و/teamrecords
+# يُدرَج هذا الكود في bot.py مباشرة قبل `def main():` كما هو.
+# (سطور HELP_TEXT والأزرار والتسجيل في main() وسطور on_button
+# موجودة في wiring.txt — دي بس دوال البطاقات والأوامر.)
+# ------------------------------------------------------------------
+
+
+def _caf_finals_lines(finals) -> list:
+    """سطور نهائيات دوري الأبطال — سطر واحد لكل نهائي."""
+    lines = []
+    for f in finals:
+        medal = "🥇" if f["won"] else "🥈"
+        lines.append(f"{medal} {f['year']} — {f['opponent']} {f['score']}")
+    return lines
+
+
+def _ahly_caf_card() -> str:
+    """بطاقة سجل الأهلي في إفريقيا — دوري الأبطال (12 لقبًا، كل
+    النهائيات الـ17)، السوبر (8)، الكونفدرالية (2014)،
+    كأس الكؤوس (4)، الأفروآسيوية (1988)، وبرونزيات المونديال (4)."""
+    ah = data.AHLY_CAF
+    wins = sum(1 for f in ah["cl_finals"] if f["won"])
+    lines = [
+        "━━━ 🔴 الأهلي في إفريقيا ━━━",
+        "",
+        "🏆 دوري أبطال إفريقيا — 12 لقبًا",
+        "الأكثر تتويجًا في إفريقيا",
+        "1982، 1987، 2001، 2005، 2006، 2008،",
+        "2012، 2013، 2020، 2021، 2023، 2024",
+        "",
+        f"📋 كل النهائيات ({len(ah['cl_finals'])}) 👇",
+        "",
+    ]
+    lines += _caf_finals_lines(ah["cl_finals"])
+    lines += [
+        "",
+        f"▸ وصل النهائي {len(ah['cl_finals'])} مرة —"
+        f" فاز {wins} وخسر {len(ah['cl_finals']) - wins}",
+        "",
+        "🏆 السوبر الإفريقي — 8 ألقاب",
+        "2002، 2006، 2007، 2009، 2013، 2014،",
+        "2021 (مايو)، 2021 (ديسمبر)",
+        "▸ خسر النهائي 4 مرات:",
+        "1994، 2015، 2023، 2024",
+        "",
+        "🏆 كاس الكونفدرالية — 2014",
+        "🏆 كأس الكؤوس الإفريقية — 4 ألقاب",
+        "1984، 1985، 1986، 1993",
+        "🏆 الكأس الأفروآسيوية — 1988",
+        "",
+        "🌍 كاس العالم للأندية — 4 برونزيات",
+        "2006، 2020، 2021، 2023",
+        "",
+        "📌 2020 و2021: نهائي الأبطال من ماتش واحد",
+        "📌 الأهلي أول فريق يكسب الأبطال",
+        "4 مرات في 5 سنين (2020–2024)",
+        "📅 الأرقام حتى ديسمبر 2026",
+    ]
+    return "\n".join(lines)
+
+
+AHLY_CAF_TEXT = _ahly_caf_card()
+
+
+async def ahlycaf_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /ahlycaf — سجل الأهلي في إفريقيا: دوري الأبطال (12 لقبًا
+    وكل النهائيات الـ17)، السوبر، الكونفدرالية، كأس الكؤوس،
+    الأفروآسيوية، وبرونزيات كاس العالم للأندية."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(AHLY_CAF_TEXT, reply_markup=back_markup())
+
+
+def _zamalek_caf_card() -> str:
+    """بطاقة سجل الزمالك في إفريقيا — دوري الأبطال (5 ألقاب، كل
+    النهائيات الـ8)، السوبر (5)، الكونفدرالية (2)، كأس الكؤوس
+    (2000)، والأفروآسيوية (1987 و1997)."""
+    zm = data.ZAMALEK_CAF
+    wins = sum(1 for f in zm["cl_finals"] if f["won"])
+    lines = [
+        "━━━ ⚪ الزمالك في إفريقيا ━━━",
+        "",
+        "🏆 دوري أبطال إفريقيا — 5 ألقاب",
+        "1984، 1986، 1993، 1996، 2002",
+        "",
+        f"📋 كل النهائيات ({len(zm['cl_finals'])}) 👇",
+        "",
+    ]
+    lines += _caf_finals_lines(zm["cl_finals"])
+    lines += [
+        "",
+        f"▸ وصل النهائي {len(zm['cl_finals'])} مرات —"
+        f" فاز {wins} وخسر {len(zm['cl_finals']) - wins}",
+        "",
+        "🏆 السوبر الإفريقي — 5 ألقاب",
+        "1994، 1997، 2003، 2020، 2024",
+        "▸ خسر النهائي مرة واحدة: 2001",
+        "",
+        "🏆 كاس الكونفدرالية — لقبان",
+        "2019، 2024",
+        "▸ وصيف 2026",
+        "",
+        "🏆 كأس الكؤوس الإفريقية — 2000",
+        "🏆 الكأس الأفروآسيوية — لقبان",
+        "1987، 1997 — رقم قياسي في البطولة",
+        "",
+        "📌 1993: النهائي اتحسم بركلات الترجيح",
+        "بعد 0-0 في المباراتين (7-6)",
+        "📌 الزمالك أكتر فريق إفريقي تتويجًا",
+        "في القرن العشرين (9 بطولات قارية)",
+        "📅 الأرقام حتى ديسمبر 2026",
+    ]
+    return "\n".join(lines)
+
+
+ZAMALEK_CAF_TEXT = _zamalek_caf_card()
+
+
+async def zamalekcaf_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /zamalekcaf — سجل الزمالك في إفريقيا: دوري الأبطال (5 ألقاب
+    وكل النهائيات الـ8)، السوبر، الكونفدرالية، كأس الكؤوس،
+    والأفروآسيوية."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(ZAMALEK_CAF_TEXT, reply_markup=back_markup())
+
+
+def _team_records_card() -> str:
+    """بطاقة أرقام قياسية للمنتخبات — بلوك لكل رقم (العنوان،
+    صاحب الرقم، التفاصيل، والملاحظة)، وسطر فاضي بين كل بلوك والتاني."""
+    lines = [
+        "━━━ 🌍 أرقام قياسية للمنتخبات ━━━",
+        "",
+        "أرقام عالمية للمنتخبات لسه صامدة 👇",
+        "",
+    ]
+    for r in data.TEAM_RECORDS:
+        lines.append(f"🏅 {r['title']}:")
+        lines.append(f"▸ {r['holder']}")
+        lines.append(f"▸ {r['detail']}")
+        lines.append(_wrap(f"▸ {r['note']}", indent="  "))
+        lines.append("")
+    lines += [
+        "📌 ركلات الترجيح بتتحسب تعادل في سلاسل",
+        "اللا هزيمة — مش خسارة",
+        "📅 الأرقام حتى ديسمبر 2026",
+    ]
+    return "\n".join(lines)
+
+
+TEAM_RECORDS_TEXT = _team_records_card()
+
+
+async def teamrecords_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /teamrecords — أرقام قياسية للمنتخبات: أكبر فوز، أطول سلسلة
+    بلا هزيمة، أكتر فوز متتالي، أكتر أهداف في نسخة مونديال،
+    وأكتر مشاركة في كاس العالم."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(TEAM_RECORDS_TEXT, reply_markup=back_markup())
+
+
+
+# --- Group gD: /tourneybest ---
+
+
+def _tourneybest_line(e: tuple) -> str:
+    """سطر نسخة واحدة: السنة — الفائز — المنتخب، أو «غير مسجلة»."""
+    year, player, team = e
+    if player is None:
+        return f"• {year}: غير مسجلة"
+    return f"• {year}: {player} — {team}"
+
+
+def _tourneybest_card(entries, title: str, notes) -> str:
+    """جزء واحد من /tourneybest (بطولة واحدة) — سطر واحد لكل نسخة."""
+    lines = [
+        f"━━━ {title} ━━━",
+        "",
+        "أفضل لاعب في كل نسخة 👇",
+        "",
+    ]
+    lines += [_tourneybest_line(e) for e in entries]
+    lines += ["", "📌 غير مسجلة = مفيش جايزة رسمية موثّقة للنسخة دي"]
+    for n in notes:
+        lines.append(_wrap(f"📌 {n}", indent="  "))
+    lines.append("📅 الأرقام حتى 7 ديسمبر 2026")
+    return "\n".join(lines)
+
+
+TOURNEYBEST_AFCON_TEXT = _tourneybest_card(
+    data.TOURNEY_BEST_AFCON,
+    "⭐ أفضل لاعب في أمم إفريقيا",
+    ["المصدر: الكاف — جدول جوائز كل نسخة 1957–2023 + 2025",
+     "فاز بيها مرتين: الديبة، ميلا، أحمد حسن، وماني",
+     "2008: حسني عبد ربه (مصر)"])
+TOURNEYBEST_COPA_TEXT = _tourneybest_card(
+    data.TOURNEY_BEST_COPA,
+    "⭐ أفضل لاعب في كوبا أمريكا",
+    ["الجايزة الرسمية بدأت 1987 — أول 32 نسخة ملهاش فايز رسمي",
+     "2021: ميسي ونيمار فازوا بيها سوا — أول مرة في التاريخ",
+     "2015: ميسي اتسجل فايز رسميًا رغم رفضه استلام الجايزة"])
+TOURNEYBEST_EURO_TEXT = _tourneybest_card(
+    data.TOURNEY_BEST_EURO,
+    "⭐ أفضل لاعب في اليورو",
+    ["الجايزة الرسمية بدأت 1996 — نسخ 1960–1992 ملهاش",
+     "جايزة رسمية موثّقة"])
+
+TOURNEYBEST_PARTS = [
+    TOURNEYBEST_AFCON_TEXT,
+    TOURNEYBEST_COPA_TEXT,
+    TOURNEYBEST_EURO_TEXT,
+]
+
+
+def _tourneybest_markup(page: int) -> InlineKeyboardMarkup:
+    """تنقّل بين البطولات التلاتة + رجوع لقايمة بطولات المنتخبات."""
+    kb = []
+    nav = _pager_row("tourneybest", page, len(TOURNEYBEST_PARTS))
+    if nav:
+        kb.append(nav)
+    kb.append(_back_row("tr"))
+    return InlineKeyboardMarkup(kb)
+
+
+async def tourneybest_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /tourneybest — أفضل لاعب في كل نسخة من أمم إفريقيا
+    وكوبا أمريكا واليورو، في 3 رسايل (بطولة في كل رسالة)."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    for i, part in enumerate(TOURNEYBEST_PARTS):
+        await _reply(update.message, part, _tourneybest_markup(i))
+
+
+# --- Group gD: /multiballon ---
+
+
+def _multiballon_card() -> str:
+    """بطاقة اللي فازوا بالكرة الذهبية مرتين أو أكتر — بلوك لكل
+    لاعب: الترتيب والاسم والجنسية وعدد المرات، وبعدها السنوات."""
+    lines = [
+        "━━━ 🥇 اللي فازوا بالكرة الذهبية مرتين أو أكتر ━━━",
+        "",
+        "10 لاعبين بس في التاريخ فازوا بيها أكتر من مرة 👇",
+        "",
+    ]
+    for i, (name, nat, count, years) in enumerate(data.MULTIBALLON_WINNERS):
+        times = "مرتين" if count == 2 else f"{count} مرات"
+        lines.append(
+            f"{_RANK_EMOJI[i]} {name} — {nat} — {times}")
+        lines.append(f"▸ {years}")
+        lines.append("")
+    lines += [
+        "📌 ميسي صاحب الرقم القياسي: 8 مرات، منها 4 ورا بعض",
+        "📌 بلاتيني فاز بيها 3 سنين ورا بعض: 1983 و1984 و1985",
+        "",
+        "📅 الأرقام حتى 7 ديسمبر 2026",
+    ]
+    return "\n".join(lines)
+
+
+MULTIBALLON_TEXT = _multiballon_card()
+
+
+async def multiballon_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /multiballon — اللاعبون اللي فازوا بالكرة الذهبية
+    مرتين أو أكتر (10 لاعبين)."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(
+        MULTIBALLON_TEXT,
+        reply_markup=InlineKeyboardMarkup([_back_row("cat:players")]))
+
+
+# --- Group gD: /cwchistory ---
+
+
+def _cwchistory_card() -> str:
+    """بطاقة تاريخ كاس العالم للأندية — بلوك لكل نسخة: السنة
+    والبطل × الوصيف والنتيجة، وبعدها هداف النسخة وعدد أهدافه."""
+    lines = [
+        "━━━ 🏆 تاريخ كاس العالم للأندية ━━━",
+        "",
+        "كل الأبطال من أول نسخة 2000 لحد 2025 👇",
+        "",
+    ]
+    for e in data.CWC_WINNERS:
+        lines.append(
+            f"• {e['year']}: {e['winner']} × {e['runner_up']}"
+            f" — {e['score']}")
+        scorers = "، ".join(e["scorers"])
+        goals = "هدف واحد" if e["goals"] == 1 else (
+            "هدفان" if e["goals"] == 2 else f"{e['goals']} أهداف")
+        lines.append(_wrap(f"  ⚽ الهداف: {scorers} — {goals}",
+                           indent="  "))
+        lines.append("")
+    lines += [
+        "📌 مفيش بطولة 2001–2004 — رجعت 2005",
+        "📌 مفيش بطولة 2024 — النسخة الموسّعة اتلعبت 2025",
+        "📌 2025: أول نسخة موسّعة — 32 فريق",
+        "📌 ريال مدريد الأكثر تتويجًا: 5 ألقاب",
+        "📌 سواريز صاحب الرقم القياسي: 5 أهداف في نسخة واحدة",
+        "📌 2025: غارسيا خد جايزة الهداف بتمريرة حاسمة بعد",
+        "  تعادل 4 لاعبين على 4 أهداف",
+        "",
+        "📅 الأرقام حتى 7 ديسمبر 2026",
+    ]
+    return "\n".join(lines)
+
+
+CWCHISTORY_TEXT = _cwchistory_card()
+
+
+async def cwchistory_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /cwchistory — تاريخ كاس العالم للأندية: كل الأبطال
+    والوصيف وهداف كل نسخة (2000–2025)."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(
+        CWCHISTORY_TEXT,
+        reply_markup=InlineKeyboardMarkup([_back_row("cat:tour")]))
+
+
+# -*- coding: utf-8 -*-
+"""
+إضافات بوت — Group gC (EVERYTHING wave): /bestwcgoals و /bestwcplayers
+و /uclfinalscorers و /clasicoapps.
+تُدرج في bot.py مباشرة قبل `def main():` كما هي (بدون تعديل أي سطر موجود).
+تعتمد على ما هو موجود أصلًا في bot.py: _RANK_EMOJI و _wrap و _touch_user
+و back_markup و _back_row، وعلى بيانات data.BEST_WC_GOALS
+و data.BEST_WC_PLAYERS و data.UCL_FINAL_SCORERS و data.CLASICO_APPS.
+نص عادي فقط، بدون parse_mode ولا HTML ولا Markdown.
+
+باقي التوصيلات (أزرار القوائم + فروع الـ callback + سطور HELP_TEXT
++ تسجيل الأوامر في main) موجودة في wiring.txt بنفس المجموعة.
+"""
+
+
+def _best_wc_goals_card() -> str:
+    """بطاقة أفضل 10 أهداف في تاريخ المونديال — بلوك لكل هدف:
+    الترتيب والسنة واللاعب والخصم، وبعدها الدور والنتيجة، وبعدها السبب
+    في سطر (أو سطرين لو طويل)، وسطر فاضي بين كل بلوك والتاني."""
+    lines = [
+        "━━━ ⚽ أفضل 10 أهداف في تاريخ المونديال ━━━",
+        "",
+        "📌 حسب اختيارات الموسوعة — مش تصنيف رسمي",
+        "",
+    ]
+    for i, g in enumerate(data.BEST_WC_GOALS):
+        lines.append(
+            f"{_RANK_EMOJI[i]} {g['year']} — {g['player']} ضد {g['opponent']}"
+        )
+        lines.append(f"▸ {g['stage']} — {g['match']}")
+        lines.append(_wrap(f"▸ {g['reason']}", indent="  "))
+        lines.append("")
+    lines.append("📅 الأرقام حتى ديسمبر 2026 — المصدر: FIFA")
+    return "\n".join(lines)
+
+
+BEST_WC_GOALS_TEXT = _best_wc_goals_card()
+
+
+async def bestwcgoals_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /bestwcgoals — أفضل 10 أهداف في تاريخ المونديال."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(BEST_WC_GOALS_TEXT, reply_markup=back_markup())
+
+
+def _best_wc_players_card() -> str:
+    """بطاقة أفضل 10 لاعبين في تاريخ المونديال — بلوك لكل لاعب:
+    الترتيب والاسم والمنتخب، وبعدها السبب في سطر (أو سطرين لو طويل)،
+    وسطر فاضي بين كل بلوك والتاني."""
+    lines = [
+        "━━━ ⭐ أفضل 10 لاعبين في تاريخ المونديال ━━━",
+        "",
+        "📌 حسب اختيارات الموسوعة — مش تصنيف رسمي",
+        "",
+    ]
+    for i, p in enumerate(data.BEST_WC_PLAYERS):
+        lines.append(f"{_RANK_EMOJI[i]} {p['player']} ({p['team']})")
+        lines.append(_wrap(f"▸ {p['reason']}", indent="  "))
+        lines.append("")
+    lines.append("📅 الأرقام حتى ديسمبر 2026 — المصدر: FIFA")
+    return "\n".join(lines)
+
+
+BEST_WC_PLAYERS_TEXT = _best_wc_players_card()
+
+
+async def bestwcplayers_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /bestwcplayers — أفضل 10 لاعبين في تاريخ المونديال."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(BEST_WC_PLAYERS_TEXT, reply_markup=back_markup())
+
+
+def _ucl_final_scorers_card() -> str:
+    """بطاقة هدافي نهائيات دوري الأبطال — بلوك لكل لاعب:
+    الترتيب والاسم والنادي، وبعدها الأهداف والنهائيات، وبعدها ملحوظة
+    عن توزيع الأهداف، وسطر فاضي بين كل بلوك والتاني."""
+    lines = [
+        "━━━ ⭐ هدافو نهائيات دوري الأبطال ━━━",
+        "",
+        "📌 كاس أوروبا + دوري الأبطال — كل النهائيات من 1956",
+        "",
+    ]
+    for i, s in enumerate(data.UCL_FINAL_SCORERS):
+        finals = "نهائي واحد" if s["finals"] == 1 else f"{s['finals']} نهائيات"
+        lines.append(f"{_RANK_EMOJI[i]} {s['player']} ({s['club']})")
+        lines.append(f"▸ {s['goals']} أهداف في {finals}")
+        lines.append(_wrap(f"▸ {s['note']}", indent="  "))
+        lines.append("")
+    lines.append("📌 هيكتور ريال (ريال مدريد) عنده 3 أهداف كمان في النهائيات")
+    lines.append("")
+    lines.append("📅 الأرقام حتى ديسمبر 2026 — المصدر: UEFA")
+    return "\n".join(lines)
+
+
+UCL_FINAL_SCORERS_TEXT = _ucl_final_scorers_card()
+
+
+async def uclfinalscorers_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /uclfinalscorers — أكثر لاعب سجل في نهائي دوري الأبطال."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(UCL_FINAL_SCORERS_TEXT, reply_markup=back_markup())
+
+
+def _clasico_apps_card() -> str:
+    """بطاقة أكتر لاعب لعب كلاسيكو — سطر لكل لاعب:
+    الترتيب والاسم والنادي وعدد الماتشات، وبعدها سطر عن التلاتة
+    اللي وراهم بـ37 ماتش."""
+    lines = [
+        "━━━ ⚔️ أكتر لاعب لعب كلاسيكو ━━━",
+        "",
+        "📌 ريال مدريد ضد برشلونة — كل البطولات الرسمية",
+        "",
+    ]
+    for i, p in enumerate(data.CLASICO_APPS):
+        lines.append(
+            f"{_RANK_EMOJI[i]} {p['player']} ({p['club']})"
+        )
+        lines.append(f"▸ {p['apps']} ماتش")
+        lines.append("")
+    lines.append("📌 وراهم 3 لعيبة بـ37 ماتش: راؤول وكاسياس وهييرو")
+    lines.append("")
+    lines.append("📅 الأرقام حتى أكتوبر 2026 — المصدر: ويكيبيديا / LaLiga")
+    return "\n".join(lines)
+
+
+CLASICO_APPS_TEXT = _clasico_apps_card()
+
+
+async def clasicoapps_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /clasicoapps — أكثر لاعب لعب كلاسيكو."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(CLASICO_APPS_TEXT, reply_markup=back_markup())
+
+# -*- coding: utf-8 -*-
+"""
+إضافات بوت — المجموعة gA (تُدرج في bot.py قبل def main() مباشرة).
+الأوامر الجديدة: /wcglove و/wcfinalteams و/wcyoungold و/wcfinalapps و/wcbestxi.
+نفس ستايل الكود الموجود: نص عادي بدون parse_mode، سطور قصيرة
+(كل سطر ≤ 64 حرفًا — والسطور الطويلة بتتقسم بـ _wrap)، والبطاقات
+مبنية مرة واحدة عند التشغيل (cache)، والرد بـ reply_text زي باقي
+البوت، وزراير الرجوع لقايمة كاس العالم (wc).
+الـwcbestxi متقسمة جزأين زي الكرة الذهبية (pager) عشان البطاقة
+الكاملة أطول من رسالة واحدة مريحة.
+"""
+
+# --- Group gA: new features (/wcglove, /wcfinalteams, /wcyoungold, /wcfinalapps, /wcbestxi) ---
+
+
+def _wc_glove_line(e: dict) -> str:
+    """سطر نسخة واحدة: السنة — الحارس (المنتخب)."""
+    return f"• {e['year']} — {e['keeper']} ({e['team']})"
+
+
+def _wc_glove_card() -> str:
+    """بطاقة أفضل حارس في كل مونديال — قسمين: الأفضل قبل الجايزة
+    (1930–1990، حسب اختيارات الموسوعة) والجايزة الرسمية
+    (1994–2026). مفيش حارس كسبها مرتين."""
+    picks = [e for e in data.WC_GOLDEN_GLOVE if not e["official"]]
+    official = [e for e in data.WC_GOLDEN_GLOVE if e["official"]]
+    lines = [
+        "━━━ 🧤 أفضل حارس في كل مونديال ━━━",
+        "",
+        "أفضل حارس في كل نسخة من 1930 لحد 2026 👇",
+        "",
+        "📜 الأفضل قبل الجايزة (1930–1990)",
+    ]
+    lines += [_wc_glove_line(e) for e in picks]
+    lines += [
+        "",
+        "🏆 الجايزة الرسمية (1994–2026)",
+    ]
+    lines += [_wc_glove_line(e) for e in official]
+    lines += [
+        "",
+        _wrap("📌 الجايزة الرسمية بدأت 1994 باسم جايزة ياشين، واتسمت القفاز الذهبي من 2010"),
+        _wrap("📌 مفيش حارس كسب الجايزة مرتين لحد دلوقتي"),
+        _wrap("📌 اللي قبل 1994 اختيارات الموسوعة لأفضل حارس في كل نسخة — مش جايزة رسمية من الفيفا"),
+        _wrap("📌 سيمون في 2026 دخل فيه هدف واحد بس في 8 ماتشات وعمل 7 كلين شيت"),
+        "",
+        "📅 الأرقام حتى 7 ديسمبر 2026",
+    ]
+    return "\n".join(lines)
+
+
+WC_GOLDEN_GLOVE_TEXT = _wc_glove_card()
+
+
+async def wcglove_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /wcglove — أفضل حارس في كل مونديال 1930–2026."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(
+        WC_GOLDEN_GLOVE_TEXT,
+        reply_markup=InlineKeyboardMarkup([_back_row("wc")]))
+
+
+_MEDALS = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣",
+           "6️⃣", "7️⃣", "8️⃣", "9️⃣", "🔟"]
+
+
+def _wc_final_team_block(t: dict, rank: int) -> list:
+    """بلوك منتخب واحد: الترتيب — النهائيات، سطر الفوز، سطر الخسارة."""
+    lines = [f"{_MEDALS[rank - 1]} {t['team']} — {t['finals']} نهائيات"]
+    if t["won"]:
+        lines.append(f"▸ فاز {t['won']} — {t['years_won']}")
+    else:
+        lines.append("▸ فاز 0 — ولا مرة")
+    if t["lost"]:
+        lines.append(f"▸ خسر {t['lost']} — {t['years_lost']}")
+    else:
+        lines.append("▸ خسر 0 — ولا مرة")
+    return lines
+
+
+def _wc_final_teams_card() -> str:
+    """بطاقة أكتر منتخب وصل لنهائي المونديال — أول 10 منتخبات."""
+    lines = [
+        "━━━ 🏆 أكتر منتخب وصل لنهائي المونديال ━━━",
+        "",
+        "أول 10 منتخبات بعدد مرات الوصول للنهائي 👇",
+        "",
+    ]
+    for i, t in enumerate(data.WC_FINAL_TEAMS, start=1):
+        lines += _wc_final_team_block(t, i)
+        lines.append("")
+    lines += [
+        _wrap("📌 نهائي 1950 مكانش ماتش نهائي رسمي — الماتش الحاسم بين البرازيل وأوروغواي بيتحسب نهائي"),
+        _wrap("📌 ألمانيا الغربية قبل 1990 محسوبة مع ألمانيا"),
+        _wrap("📌 الأرجنتين وصلت النهائي السابع في 2026، وإسبانيا وصلت التاني وكسبته"),
+        "",
+        "📅 الأرقام حتى 7 ديسمبر 2026",
+    ]
+    return "\n".join(lines)
+
+
+WC_FINAL_TEAMS_TEXT = _wc_final_teams_card()
+
+
+async def wcfinalteams_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /wcfinalteams — أكتر منتخب وصل لنهائي المونديال."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(
+        WC_FINAL_TEAMS_TEXT,
+        reply_markup=InlineKeyboardMarkup([_back_row("wc")]))
+
+
+_AGE_MEDALS = ["🥇", "🥈", "🥉"]
+
+
+def _wc_age_section(title: str, entries: list) -> list:
+    """قسم واحد من أقسام الأعمار — أول 3، كل واحد سطرين."""
+    lines = [title]
+    for i, e in enumerate(entries):
+        lines.append(f"{_AGE_MEDALS[i]} {e['name']} — {e['team']}")
+        lines.append(f"▸ {e['age']} — {e['year']} {e['match']}")
+    lines.append("")
+    return lines
+
+
+def _wc_young_old_card() -> str:
+    """بطاقة أصغر وأكبر لاعب في المونديال — 4 فئات، أول 3 في كل فئة."""
+    lines = [
+        "━━━ 👶👴 أصغر وأكبر لاعب في المونديال ━━━",
+        "",
+    ]
+    lines += _wc_age_section("👶 أصغر لاعب لعب في المونديال",
+                             data.WC_AGE_RECORDS["youngest_player"])
+    lines += _wc_age_section("👴 أكبر لاعب لعب في المونديال",
+                             data.WC_AGE_RECORDS["oldest_player"])
+    lines += _wc_age_section("⚽ أصغر لاعب سجّل في المونديال",
+                             data.WC_AGE_RECORDS["youngest_scorer"])
+    lines += _wc_age_section("🎯 أكبر لاعب سجّل في المونديال",
+                             data.WC_AGE_RECORDS["oldest_scorer"])
+    lines += [
+        _wrap("📌 الحضري أكبر لاعب وأكبر كابتن وأكبر لاعب يشارك لأول مرة في تاريخ المونديال"),
+        _wrap("📌 مايكل أوين سجّل بنفس عمر غافي (18 سنة و190 يوم) في 1998 ضد رومانيا"),
+        "",
+        "📅 الأرقام حتى 7 ديسمبر 2026",
+    ]
+    return "\n".join(lines)
+
+
+WC_YOUNG_OLD_TEXT = _wc_young_old_card()
+
+
+async def wcyoungold_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /wcyoungold — أصغر وأكبر لاعب في المونديال."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(
+        WC_YOUNG_OLD_TEXT,
+        reply_markup=InlineKeyboardMarkup([_back_row("wc")]))
+
+
+def _wc_final_apps_card() -> str:
+    """بطاقة أكتر لاعب شارك في نهائي كاس العالم — أول 8.
+    كافو وميسي هما الاتنين الوحيدين اللي لعبوا 3 نهائيات."""
+    lines = [
+        "━━━ 🏆 أكتر لاعب شارك في نهائي كاس العالم ━━━",
+        "",
+        "لاعبان بس لعبوا 3 نهائيات في التاريخ 👇",
+        "",
+    ]
+    for p in data.WC_FINAL_APPS:
+        medal = "🥇" if p["finals"] == 3 else "🥈"
+        lines.append(f"{medal} {p['name']} — {p['team']}")
+        lines.append(f"▸ {p['finals']} نهائيات: {p['years']}")
+        if p["won"] == p["finals"]:
+            lines.append(f"▸ فاز بالـ{p['won']} كلهم")
+        elif p["won"] == 1:
+            lines.append("▸ فاز بواحد بس")
+        else:
+            lines.append(f"▸ فاز {p['won']} منهم")
+        lines.append("")
+    lines += [
+        _wrap("📌 كافو الوحيد اللي لعب 3 نهائيات ورا بعض (1994 و1998 و2002)"),
+        _wrap("📌 بيليه ورونالدو وماتيوس وليتبارسكي كانوا في 3 قوايم نهائي بس لعبوا نهائيين بس"),
+        _wrap("📌 بيليه اتصاب في 1962 ولعب ماتش واحد بس في البطولة، ورونالدو كان احتياطي في 1994"),
+        "",
+        "📅 الأرقام حتى 7 ديسمبر 2026",
+    ]
+    return "\n".join(lines)
+
+
+WC_FINAL_APPS_TEXT = _wc_final_apps_card()
+
+
+async def wcfinalapps_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /wcfinalapps — أكتر لاعب شارك في نهائي كاس العالم."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(
+        WC_FINAL_APPS_TEXT,
+        reply_markup=InlineKeyboardMarkup([_back_row("wc")]))
+
+
+_XI_LINE_ICONS = {"حارس": "🧤", "دفاع": "🛡️", "وسط": "🎯", "هجوم": "⚽"}
+
+
+def _wc_best_xi_block(d: dict) -> str:
+    """بلوك نسخة واحدة من أفضل تشكيلة — أو «غير مسجلة» لو 2022."""
+    lines = [f"━━━ ⭐ مونديال {d['year']} ━━━", ""]
+    if d["kind"] == "none":
+        lines += [
+            "غير مسجلة — الفيفا معلنتش تشكيلة",
+            "رسمية ولا دريم تيم في 2022،",
+            "والصحف اختارت تشكيلات مختلفة",
+        ]
+        return "\n".join(lines)
+    lines.append(f"خطة {d['formation']} 👇")
+    lines.append("")
+    current_line = None
+    for entry in d["players"]:
+        if entry["line"] != current_line:
+            if current_line is not None:
+                lines.append("")
+            current_line = entry["line"]
+            lines.append(f"{_XI_LINE_ICONS.get(current_line, '⭐')} {current_line}")
+        lines.append(f"▸ {entry['name']} — {entry['team']}")
+    if d["kind"] == "official":
+        lines.append("")
+        lines.append(_wrap(f"📌 القايمة الرسمية للفيفا كانت {d['squad_size']} لاعب — دي أفضل 11 من القايمة"))
+    else:
+        lines.append("")
+        lines.append(_wrap("📌 تشكيلة الجماهير على موقع الفيفا — الفيفا نفسها قالت إنها مش رسمية"))
+    return "\n".join(lines)
+
+
+def _wc_best_xi_card(editions: list, label: str) -> str:
+    """جزء من قايمة أفضل تشكيلة في كل مونديال."""
+    lines = [
+        "━━━ ⭐ أفضل تشكيلة في كل مونديال ━━━",
+        "",
+        f"أفضل 11 لاعب في كل نسخة — {label} 👇",
+        "",
+    ]
+    blocks = [_wc_best_xi_block(d) for d in editions]
+    lines.append("\n\n".join(blocks))
+    lines += [
+        "",
+        _wrap("📌 قبل 1998 الفيفا مكانتش بتعلن تشكيلة للبطولة"),
+        "",
+        "📅 الأرقام حتى 7 ديسمبر 2026",
+    ]
+    return "\n".join(lines)
+
+
+WC_BEST_XI_PART1_TEXT = _wc_best_xi_card(data.WC_BEST_XI[:4], "1998–2010")
+
+
+WC_BEST_XI_PART2_TEXT = _wc_best_xi_card(data.WC_BEST_XI[4:], "2014–2026")
+
+
+WC_BEST_XI_PARTS = [WC_BEST_XI_PART1_TEXT, WC_BEST_XI_PART2_TEXT]
+
+
+def _wcbestxi_markup(page: int) -> InlineKeyboardMarkup:
+    """تنقّل بين جزأي أفضل تشكيلة + رجوع لقايمة كاس العالم."""
+    kb = []
+    nav = _pager_row("wcbestxi", page, len(WC_BEST_XI_PARTS))
+    if nav:
+        kb.append(nav)
+    kb.append(_back_row("wc"))
+    return InlineKeyboardMarkup(kb)
+
+
+async def wcbestxi_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /wcbestxi — أفضل تشكيلة في كل مونديال 1998–2026."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(
+        WC_BEST_XI_PARTS[0], reply_markup=_wcbestxi_markup(0))
+
 
 def main():
     token = os.environ.get("BOT_TOKEN")
@@ -6380,6 +7383,7 @@ def main():
     app.add_handler(CommandHandler("today", today_cmd))
     app.add_handler(CommandHandler("menu", menu_cmd))
     app.add_handler(CommandHandler("help", help_cmd))
+    app.add_handler(CommandHandler("guide", guide_cmd))
     app.add_handler(CommandHandler("worldcup", worldcup_cmd))
     app.add_handler(CommandHandler("ucl", ucl_cmd))
     app.add_handler(CommandHandler("ballondor", ballondor_cmd))
@@ -6434,6 +7438,9 @@ def main():
     app.add_handler(CommandHandler("arabxi", arabxi_cmd))
     app.add_handler(CommandHandler("africanpoty", africanpoty_cmd))
     app.add_handler(CommandHandler("egyptafcon", egyptafcon_cmd))
+    app.add_handler(CommandHandler("ahlycaf", ahlycaf_cmd))
+    app.add_handler(CommandHandler("zamalekcaf", zamalekcaf_cmd))
+    app.add_handler(CommandHandler("teamrecords", teamrecords_cmd))
     app.add_handler(CommandHandler("egytop10", egytop10_cmd))
     app.add_handler(CommandHandler("egyleaguerecords", egyleaguerecords_cmd))
     app.add_handler(CommandHandler("africaarabxi", africaarabxi_cmd))
@@ -6445,8 +7452,20 @@ def main():
     app.add_handler(CommandHandler("afconfinals", afconfinals_cmd))
     app.add_handler(CommandHandler("wcbest", wcbest_cmd))
     app.add_handler(CommandHandler("twotimewc", twotimewc_cmd))
+    app.add_handler(CommandHandler("tourneybest", tourneybest_cmd))
+    app.add_handler(CommandHandler("multiballon", multiballon_cmd))
+    app.add_handler(CommandHandler("cwchistory", cwchistory_cmd))
+    app.add_handler(CommandHandler("wcglove", wcglove_cmd))
+    app.add_handler(CommandHandler("wcfinalteams", wcfinalteams_cmd))
+    app.add_handler(CommandHandler("wcyoungold", wcyoungold_cmd))
+    app.add_handler(CommandHandler("wcfinalapps", wcfinalapps_cmd))
+    app.add_handler(CommandHandler("wcbestxi", wcbestxi_cmd))
     app.add_handler(CommandHandler("bestwcmatches", bestwcmatches_cmd))
     app.add_handler(CommandHandler("priciest", priciest_cmd))
+    app.add_handler(CommandHandler("bestwcgoals", bestwcgoals_cmd))
+    app.add_handler(CommandHandler("bestwcplayers", bestwcplayers_cmd))
+    app.add_handler(CommandHandler("uclfinalscorers", uclfinalscorers_cmd))
+    app.add_handler(CommandHandler("clasicoapps", clasicoapps_cmd))
     app.add_handler(CommandHandler("birthdays", birthdays_cmd))
     app.add_handler(CommandHandler("onthisday", onthisday_cmd))
     app.add_handler(CommandHandler("compareleagues", compare_leagues_cmd))

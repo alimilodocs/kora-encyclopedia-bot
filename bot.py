@@ -20,6 +20,7 @@ import json
 import logging
 import os
 import random
+import shutil
 import ast
 import asyncio
 import re
@@ -63,10 +64,42 @@ PER_PAGE = 5  # عناصر في كل صفحة
 
 
 # ------------------------------------------------------------------ إحصائيات المستخدمين (لصاحب البوت بس)
-# ملاحظة: users.json بيتخزن على قرص Railway المؤقت، فبيتصفّر مع كل إعادة نشر
-# (redeploy). تحسين مستقبلي: قاعدة بيانات دائمة بدل ملف JSON.
-USERS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "users.json")
+# التخزين الدائم: Railway Volume متعلّق على /data بيحافظ على users.json
+# عبر عمليات إعادة النشر (redeploy)؛ متغير البيئة USERS_PATH يغلّب على
+# الكل، ولو مفيش /data ولا USERS_PATH بنرجع للملف المحلي users.json
+# جنب bot.py زي قبل كده.
+def _resolve_users_file():
+    """حدّد مسار users.json: USERS_PATH أولاً، بعدين /data/users.json
+    لو /data موجود وقابل للكتابة، وأخيرًا الملف المحلي جنب bot.py."""
+    env_path = os.environ.get("USERS_PATH", "").strip()
+    if env_path:
+        return env_path
+    if os.path.isdir("/data") and os.access("/data", os.W_OK):
+        return "/data/users.json"
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "users.json")
+
+
+USERS_FILE = _resolve_users_file()
 ADMIN_ID = os.environ.get("ADMIN_ID", "")
+
+
+def _migrate_local_users_file():
+    """لو الملف الدائم لسه مش موجود والملف المحلي موجود، انسخ المحلي
+    للمسار الدائم عشان منفقدش سجلات المستخدمين القديمة. لو الملف
+    الدائم موجود أصلاً فهو الغالب (متعملش حاجة)."""
+    local_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "users.json")
+    if USERS_FILE == local_path:
+        return
+    if os.path.exists(USERS_FILE) or not os.path.exists(local_path):
+        return
+    try:
+        shutil.copyfile(local_path, USERS_FILE)
+        logger.info("users.json اتنقل من الملف المحلي لـ %s", USERS_FILE)
+    except Exception as e:
+        logger.warning("مقدرتش أنقل users.json المحلي لـ %s: %s", USERS_FILE, e)
+
+
+_migrate_local_users_file()
 
 
 def _load_users():
@@ -633,6 +666,7 @@ def main_menu_markup() -> InlineKeyboardMarkup:
         [InlineKeyboardButton("🎯 هدافو الدوريات", callback_data="leaders")],
         [InlineKeyboardButton("⭐ مفضلتي", callback_data="myfavs")],
         [InlineKeyboardButton("🌍 خدمات", callback_data="cat:services")],
+        [InlineKeyboardButton("📺 قناة كورة من الآخر", url="https://www.youtube.com/channel/UC82BSgMlRz_g5k5vsofJpAg")],
         [InlineKeyboardButton("📖 دليل البوت", callback_data="guide"),
          InlineKeyboardButton("❓ مساعدة", callback_data="help")],
     ]
@@ -650,7 +684,9 @@ START_TEXT = (
     "بطولات، لاعبين، أندية، وأرقام قياسية.\n\n"
     "👑 من إعداد علي إبراهيم\n\n"
     "━━━━━━━━━━━━━━━━━\n"
-    "👇 اختار من القائمة:"
+    "👇 اختار من القائمة:\n"
+    "\n"
+    "📺 قناتنا على يوتيوب: كورة من الآخر — https://www.youtube.com/channel/UC82BSgMlRz_g5k5vsofJpAg"
 )
 
 HELP_TEXT = (
@@ -747,7 +783,9 @@ HELP_TEXT = (
     "أو اسمع نكتة مصرية: /joke\n"
     "أو شوف توقيت العالم: /worldclock\n"
     "أو اقرأ الأذكار: /azkar\n"
-    "أو شوف دليل البوت بكل المميزات: /guide"
+    "أو شوف دليل البوت بكل المميزات: /guide\n"
+    "\n"
+    "📺 قناتنا على يوتيوب (كورة من الآخر): https://www.youtube.com/channel/UC82BSgMlRz_g5k5vsofJpAg"
 )
 
 # دليل البوت — صفحتان (مولّدة من draft_guide.py؛ أعد توليدها وقياسها بعد أي تعديل)
@@ -1269,7 +1307,11 @@ async def menu_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text(HELP_TEXT, reply_markup=back_markup())
+    # HELP_TEXT أطول من حد تليجرام (4096) فبيتقسم أجزاء زي _edit بالظبط.
+    parts = _chunks(HELP_TEXT)
+    await update.message.reply_text(parts[0], reply_markup=back_markup())
+    for part in parts[1:]:
+        await update.message.reply_text(part)
 
 
 def _guide_markup(page: int) -> InlineKeyboardMarkup:

@@ -23,6 +23,8 @@ import random
 import shutil
 import ast
 import asyncio
+import html
+import httpx
 import re
 import urllib.parse
 import urllib.request
@@ -780,6 +782,7 @@ HELP_TEXT = (
     "أو اسمع نكتة مصرية: /joke\n"
     "أو شوف توقيت العالم: /worldclock\n"
     "أو اقرأ الأذكار: /azkar\n"
+    "أو ابحث في الإنترنت عن أي حاجة: /web\n"
     "أو شوف دليل البوت بكل المميزات: /guide\n"
 )
 
@@ -3067,6 +3070,9 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         elif cb == "svc:azkar":
             await _edit(query, AZKAR_USAGE,
                         InlineKeyboardMarkup([_back_row("cat:services")]))
+        elif cb == "svc:web":
+            await _edit(query, WEB_USAGE,
+                        InlineKeyboardMarkup([_back_row("cat:services")]))
         elif cb == "joke":
             await _edit(query, _joke_text(), _joke_markup())
         elif cb == "azkar":
@@ -3437,6 +3443,12 @@ async def unknown_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         kb.append(_back_row("menu"))
         await update.message.reply_text("\n".join(lines),
                                         reply_markup=InlineKeyboardMarkup(kb))
+        return
+
+    if context.user_data.pop("awaiting_web", False):
+        if update.effective_user is not None:
+            _touch_user(update.effective_user)
+        await _send_web_results(update.message, text)
         return
 
     # أي نص تاني (منهم نصوص أزرار اللوحة القديمة): رد توجيهي بسيط.
@@ -6663,8 +6675,206 @@ def services_markup() -> InlineKeyboardMarkup:
          InlineKeyboardButton("😂 نكتة مصرية", callback_data="svc:joke")],
         [InlineKeyboardButton("🕐 توقيت العالم", callback_data="svc:worldclock"),
          InlineKeyboardButton("📿 أذكار", callback_data="svc:azkar")],
+        [InlineKeyboardButton("🌐 بحث من الإنترنت", callback_data="svc:web")],
         _back_row("menu"),
     ])
+
+
+# ------------------------------------------------------------------ بحث من الإنترنت /web
+# بحث مجاني من غير أي مفتاح API ولا خدمة مدفوعة:
+# المصدر الأساسي: ويكيبيديا العربية (أول 5 نتائج).
+# المصدر الثانوي: DuckDuckGo Instant Answer (إجابة مختصرة لو موجودة).
+# تُدرَج في bot.py مباشرة قبل `def main():` — نص عادي فقط، بدون parse_mode.
+WEB_USAGE = (
+    "━━━ 🌐 بحث من الإنترنت ━━━\n\n"
+    "ابحث في الإنترنت عن أي حاجة — كورة أو غير كورة.\n\n"
+    "مثال:\n"
+    "/web كأس العالم 2026\n"
+    "/web محمد صلاح\n"
+    "/web ريال مدريد\n\n"
+    "من غير كلمة بحث هيطلب منك تكتبها."
+)
+
+WEB_PROMPT = (
+    "━━━ 🌐 بحث من الإنترنت ━━━\n\n"
+    "اكتب كلمة البحث اللي عايز تدور عليها في الإنترنت 👇\n"
+    "مثال: كأس العالم 2026"
+)
+
+_WIKI_SEARCH_URL = (
+    "https://ar.wikipedia.org/w/api.php"
+    "?action=query&list=search&format=json&srlimit=5&srsearch="
+)
+_DDG_URL = (
+    "https://api.duckduckgo.com/?format=json&no_html=1&skip_disambig=1&q="
+)
+
+# User-Agent وصفي — ويكيبيديا بترفض الطلبات من غيره (403).
+_WEB_USER_AGENT = (
+    "KoraEncyclopediaBot/1.0 (Telegram bot; contact: t.me/KoraEncyclopediaBot)"
+)
+
+
+def _web_client():
+    """httpx client للبحث — البروكسي وحزمة شهادات الـCA بيتاخدوا من
+    البيئة صراحةً (من غير trust_env) عشان httpx 0.29 بيقع في NO_PROXY
+    لو فيه عناوين IPv6 بين أقواس مربعة. من غير بروكسي في البيئة
+    بيشتغل اتصال مباشر (زي Railway)."""
+    proxy = (os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+             or os.environ.get("HTTP_PROXY") or os.environ.get("http_proxy")
+             or os.environ.get("ALL_PROXY") or os.environ.get("all_proxy"))
+    verify = True
+    for key in ("SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"):
+        bundle = os.environ.get(key)
+        if bundle and os.path.exists(bundle):
+            verify = bundle
+            break
+    return httpx.AsyncClient(
+        timeout=10.0,
+        headers={"User-Agent": _WEB_USER_AGENT},
+        trust_env=False,
+        proxy=proxy or None,
+        verify=verify,
+    )
+
+
+def _web_clean_snippet(snippet: str) -> str:
+    """نضّف مقتطف ويكيبيديا: شيل وسوم HTML وفك الكيانات، وقصّه عند 220 حرف."""
+    text = re.sub(r"<[^>]*>", "", snippet or "")
+    text = html.unescape(text).strip()
+    if len(text) > 220:
+        text = text[:220].rstrip() + "…"
+    return text
+
+
+async def _web_fetch(client, url: str):
+    """جيب JSON من URL — أي خطأ شبكة أو رد مش سليم بيرجع None بدل ما يوقع البوت."""
+    try:
+        resp = await client.get(url)
+        resp.raise_for_status()
+        return resp.json()
+    except Exception:
+        return None
+
+
+async def _web_search(query: str, client=None):
+    """ابحث في ويكيبيديا العربية + DuckDuckGo في نفس الوقت.
+
+    بيرجع (wiki_results, ddg) أو None لو المصدرين فشلوا خالص.
+    wiki_results: قائمة {title, snippet, url} — فاضية لو مفيش نتائج.
+    ddg: {text, url} أو None لو مفيش إجابة مختصرة.
+    client: httpx.AsyncClient جاهز (للاختبارات) — لو None بيتعمل واحد جديد.
+    """
+    own_client = client is None
+    if own_client:
+        try:
+            client = _web_client()
+        except Exception:
+            return None
+    try:
+        wiki_data, ddg_data = await asyncio.gather(
+            _web_fetch(client, _WIKI_SEARCH_URL + urllib.parse.quote(query)),
+            _web_fetch(client, _DDG_URL + urllib.parse.quote(query)),
+        )
+    except Exception:
+        return None
+    finally:
+        if own_client:
+            await client.aclose()
+    if wiki_data is None and ddg_data is None:
+        return None
+    wiki = []
+    for item in ((wiki_data or {}).get("query", {}) or {}).get("search", [])[:5]:
+        title = (item.get("title") or "").strip()
+        if not title:
+            continue
+        wiki.append({
+            "title": title,
+            "snippet": _web_clean_snippet(item.get("snippet") or ""),
+            "url": ("https://ar.wikipedia.org/wiki/"
+                    + urllib.parse.quote(title.replace(" ", "_"))),
+        })
+    ddg = None
+    abstract = ((ddg_data or {}).get("AbstractText") or "").strip()
+    if abstract:
+        ddg = {
+            "text": abstract,
+            "url": (ddg_data or {}).get("AbstractURL") or "",
+            "source": (ddg_data or {}).get("AbstractSource") or "",
+        }
+    return wiki, ddg
+
+
+def _web_search_text(query: str, wiki, ddg) -> str:
+    """نسّق نتائج بحث الويب بنفس ستايل البوت: نص عادي، فواصل، قيمة في كل سطر."""
+    lines = [
+        "━━━ 🌐 بحث من الإنترنت ━━━",
+        "",
+        f"🔍 «{query}»",
+        "",
+    ]
+    if wiki:
+        lines.append("━━━ 📖 ويكيبيديا ━━━")
+        lines.append("")
+        for n, item in enumerate(wiki, 1):
+            lines.append(f"{n}. {item['title']}")
+            if item["snippet"]:
+                lines.append(item["snippet"])
+            lines.append(f"🔗 {item['url']}")
+            lines.append("")
+    if ddg:
+        lines.append("━━━ 🌐 إجابة سريعة ━━━")
+        lines.append("")
+        lines.append(ddg["text"])
+        if ddg["url"]:
+            lines.append(f"🔗 {ddg['url']}")
+        if ddg["source"]:
+            lines.append(f"المصدر: {ddg['source']}")
+        lines.append("")
+    lines.append("━━━━━━━━━━━━━━━━━")
+    lines.append("💡 للبحث في الموسوعة نفسها: /search الاسم")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+async def _send_web_results(message, query: str):
+    """نفّذ بحث الويب وابعت النتائج (مقسمة بأمان لو طويلة)."""
+    try:
+        result = await _web_search(query)
+    except Exception:
+        logger.exception("خطأ في بحث الويب عن %s", query)
+        result = None
+    if result is None:
+        await message.reply_text(
+            "⚠️ البحث مش متاح دلوقتي، جرّب تاني بعد شوية 🙂",
+            reply_markup=back_markup(),
+        )
+        return
+    wiki, ddg = result
+    if not wiki and not ddg:
+        await message.reply_text(
+            f"😕 مفيش نتائج عن «{query}» في الإنترنت.\n"
+            "جرّب كلمة بحث تانية.",
+            reply_markup=back_markup(),
+        )
+        return
+    await _reply(message, _web_search_text(query, wiki, ddg),
+                 reply_markup=back_markup())
+
+
+async def web_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """/web — بحث مجاني في الإنترنت (ويكيبيديا العربية + DuckDuckGo).
+    /web <كلمة البحث> أو /web لوحده وبعدين اكتب كلمة البحث.
+    بحث الموسوعة نفسه لسه شغال زي ما هو في /search.
+    """
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    query = " ".join(context.args).strip() if context.args else ""
+    if not query:
+        context.user_data["awaiting_web"] = True
+        await update.message.reply_text(WEB_PROMPT, reply_markup=back_markup())
+        return
+    await _send_web_results(update.message, query)
+
 
 # ------------------------------------------------------------------
 # Group gB (EVERYTHING wave): /ahlycaf و/zamalekcaf و/teamrecords
@@ -7521,6 +7731,7 @@ def main():
     app.add_handler(CommandHandler("joke", joke_cmd))
     app.add_handler(CommandHandler("worldclock", worldclock_cmd))
     app.add_handler(CommandHandler("azkar", azkar_cmd))
+    app.add_handler(CommandHandler("web", web_cmd))
     app.add_handler(CallbackQueryHandler(on_button))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, unknown_text))
     logger.info("موسوعة الكورة شغالة")

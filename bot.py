@@ -7150,21 +7150,26 @@ async def _web_search(query: str, client=None, wiki_client=None):
         except Exception:
             return None
     contacted = False
+    # نظّف السؤال قبل ما يتبعت لمحركات الويب: «من هي والده رونالدو»
+    # بتخلي Bing يرجّع نتائج عن حرف الجر «من» بدل الموضوع — من غير
+    # أدوات الاستفهام الأولى بيرجع نتائج صح. العنوان في الرد بيفضل
+    # السؤال الأصلي؛ ويكيبيديا ليها تنظيفها الخاص فبتاخد الأصلي.
+    search_query = _web_strip_question(query) or query
     try:
         candidates = []
         # أ. Bing — لحد 5 محاولات (مش ثابت من نفس الـIP: نفس السؤال
         # مرة بيرجع نتائج صح ومرة صفحة فاضية أو نتائج ملهاش علاقة).
         for attempt in range(5):
             bing_html = await _web_fetch_text(
-                client, _BING_URL + urllib.parse.quote(query))
+                client, _BING_URL + urllib.parse.quote(search_query))
             if bing_html is None:
                 # فشل مؤقت (مش صفحة فاضية) — جرّب تاني بدل ما توقف.
                 continue
             contacted = True
-            candidates = await _web_parse_bing(bing_html, query, client)
+            candidates = await _web_parse_bing(bing_html, search_query, client)
             if candidates:
                 break
-        best = _web_best(query, candidates)
+        best = _web_best(search_query, candidates)
         if best is not None:
             return {"answer": best}
         # ب. DuckDuckGo Lite — لحد محاولتين (أحياناً بيرجع 202 تحقق
@@ -7172,14 +7177,14 @@ async def _web_search(query: str, client=None, wiki_client=None):
         for _ in range(2):
             ddg_html = await _web_fetch_text(
                 client,
-                _DDG_LITE_URL + urllib.parse.quote(query) + "&kl=ar-eg")
+                _DDG_LITE_URL + urllib.parse.quote(search_query) + "&kl=ar-eg")
             if ddg_html is None:
                 continue
             contacted = True
-            candidates = _web_parse_ddg_lite(ddg_html, query)
+            candidates = _web_parse_ddg_lite(ddg_html, search_query)
             if candidates:
                 break
-        best = _web_best(query, candidates)
+        best = _web_best(search_query, candidates)
         if best is not None:
             return {"answer": best}
         # ج. ملخص ويكيبيديا.
@@ -7224,6 +7229,8 @@ def _web_search_text(query: str, answer: dict) -> str:
     text = _web_trim_sentence(text)
     if answer.get("encyc"):
         source = "📚 من موسوعة البوت"
+    elif answer.get("wikidata"):
+        source = "📚 من ويكي بيانات"
     else:
         domain = _web_domain(answer.get("url") or "")
         source = f"🔗 المصدر: {domain} — {answer.get('url') or ''}"
@@ -7397,6 +7404,60 @@ def _web_nt_summary(t: dict) -> str:
     return _web_trim_sentence(text + ".")
 
 
+_AR_WEEKDAYS = ("الاثنين", "الثلاثاء", "الأربعاء", "الخميس",
+               "الجمعة", "السبت", "الأحد")
+
+_WEB_DATE_PHRASES = (
+    "في اي يوم نحن", "في اي يوم احنا", "احنا في يوم ايه",
+    "النهارده ايه", "انهارده ايه", "ايه النهارده", "ايه انهارده",
+    "ايه التاريخ النهارده", "التاريخ النهارده", "التاريخ النهارده ايه",
+    "اليوم ايه", "ايه اليوم", "اليوم الكام", "النهارده كام",
+    "انهارده كام", "النهارده يوم ايه", "انهارده يوم ايه",
+    "التاريخ كام", "احنا يوم ايه", "النهارده", "انهارده",
+    "في يوم ايه نحن", "في يوم ايه احنا",
+)
+
+_WEB_DATE_WORDS = {
+    "في", "اي", "يوم", "نحن", "احنا", "النهارده", "انهارده",
+    "ايه", "التاريخ", "اليوم", "كام",
+}
+
+
+def _web_is_date_question(q: str) -> bool:
+    """هل السؤال عن تاريخ النهاردة؟ مطابقة محافظة: عبارة كاملة
+    معروفة، أو سؤال قصير كلماته كلها من قاموس التاريخ — عشان
+    «ماتش الاهلي النهارده» متتغلطش وتتجاوب بتاريخ اليوم."""
+    q = (q or "").strip().rstrip("؟?").strip()
+    if not q:
+        return False
+    if q in _WEB_DATE_PHRASES:
+        return True
+    words = set(q.split())
+    if len(words) <= 5 and words <= _WEB_DATE_WORDS and words & {
+            "النهارده", "انهارده", "التاريخ", "اليوم", "يوم"}:
+        return True
+    return False
+
+
+def _web_date_answer() -> str:
+    """تاريخ النهاردة بتوقيت القاهرة: يوم الأسبوع + اليوم +
+    الشهر + السنة، والتاريخ الهجري لو مكتبة hijri-converter
+    متاحة (موجودة في requirements.txt فعلى Railway شغالة؛
+    لو مش متاحة بيرجع الميلادي بس من غير ما يفشل)."""
+    today = _cairo_today()
+    weekday = _AR_WEEKDAYS[today.weekday()]
+    text = (f"النهاردة {weekday} {today.day} "
+            f"{_AR_MONTHS[today.month - 1]} {today.year}")
+    if _HijriGregorian is not None:
+        try:
+            h = _HijriGregorian(today.year, today.month, today.day).to_hijri()
+            text += (f" — {h.day} {_HIJRI_MONTHS_AR[h.month - 1]} "
+                     f"{h.year}هـ")
+        except Exception:
+            pass
+    return text + "."
+
+
 def _web_encyc_answer(query: str):
     """جاوب من بيانات الموسوعة الموثقة لو السؤال كروي بإجابة
     مؤكدة عندنا — وإلا None (وساعتها بحث الويب بيشتغل).
@@ -7405,6 +7466,11 @@ def _web_encyc_answer(query: str):
     q = _web_normalize_ar(query or "")
     year = _web_year(q)
     has = lambda *words: any(w in q for w in words)
+
+    # تاريخ النهاردة — إجابة حتمية من توقيت القاهرة، من غير
+    # ما نروح للنت خالص (بحث الويب عن التاريخ بيرجع أي كلام).
+    if _web_is_date_question(q):
+        return _web_date_answer()
 
     # أ. هداف نسخة من كأس العالم.
     if "هداف" in q and has("كاس العالم", "مونديال") \
@@ -7486,6 +7552,197 @@ def _web_encyc_answer(query: str):
     return None
 
 
+# ------------------------------------------------------------ /web — ويكي بيانات
+# أسئلة حقائق عن أشخاص («من هي والده رونالدو؟») مقتطفات البحث
+# مبتجاوبهاش صح — Bing بيرجع نتائج عن حرف «من»، وملخص ويكيبيديا
+# العربي عن اللاعب مبيذكرش أمه في المقدمة. ويكي بيانات فيها
+# الحقائق دي منظمة (P25 الأم، P22 الأب، P26 الزوج/ة، P40 الأبناء،
+# P3373 الإخوة، P569 تاريخ الميلاد، P19 مكان الميلاد) فبنسألها
+# مباشرة. محافظ جدًا: أي حاجة مش مؤكدة بترجع None وسلسلة الويب
+# بتشتغل عادي. مفيش اعتماديات جديدة (httpx بس).
+
+_WD_API = "https://www.wikidata.org/w/api.php"
+
+_WD_RELATIONS = {
+    # (الكلمة بعد التطبيع) -> (خاصية ويكي بيانات، صيغة الإجابة)
+    "والدته": ("P25", "والدة"),
+    "والدت": ("P25", "والدة"),
+    "امه": ("P25", "والدة"),
+    "ام": ("P25", "والدة"),
+    "والد": ("P22", "والد"),
+    "ابوه": ("P22", "والد"),
+    "ابو": ("P22", "والد"),
+    "زوجته": ("P26", "زوجة"),
+    "زوجها": ("P26", "زوج"),
+    "زوجه": ("P26", "زوجة"),
+    "زوج": ("P26", "زوج"),
+    "جوزته": ("P26", "زوجة"),
+    "جوزها": ("P26", "زوج"),
+    "مراته": ("P26", "زوجة"),
+    "ابنه": ("P40", "أبناء"),
+    "ابن": ("P40", "أبناء"),
+    "ابنته": ("P40", "أبناء"),
+    "ابناءه": ("P40", "أبناء"),
+    "ابنائه": ("P40", "أبناء"),
+    "اولاده": ("P40", "أبناء"),
+    "عياله": ("P40", "أبناء"),
+    "اخوه": ("P3373", "إخوة"),
+    "اخو": ("P3373", "إخوة"),
+    "اخ": ("P3373", "إخوة"),
+    "اخته": ("P3373", "إخوة"),
+    "اخت": ("P3373", "إخوة"),
+    "تاريخ ميلاده": ("P569", "تاريخ الميلاد"),
+    "تاريخ ميلاد": ("P569", "تاريخ الميلاد"),
+    "ميلاده": ("P569", "تاريخ الميلاد"),
+    "اتولد امتي": ("P569", "تاريخ الميلاد"),
+    "اتولد امتى": ("P569", "تاريخ الميلاد"),
+    "مكان ميلاده": ("P19", "مكان الميلاد"),
+    "مكان ميلاد": ("P19", "مكان الميلاد"),
+    "اتولد فين": ("P19", "مكان الميلاد"),
+    "مولود فين": ("P19", "مكان الميلاد"),
+}
+
+
+def _web_wikidata_parse(query: str):
+    """فكّك سؤال حقيقة شخصية: (الخاصية، صيغة الإجابة، الاسم)
+    أو None لو السؤال مش من النوع ده. الصيغ المدعومة:
+    «من هي والده رونالدو» (العلاقة أولاً) و«رونالدو والده»
+    (الاسم أولاً). «والده» مبهمة في الكتابة (والد+ه أو والدة+ه)
+    فـ«من هي» بتخليها والدة و«من هو» بتخليها والد."""
+    q = _web_normalize_ar(query or "")
+    feminine = "من هي" in q or q.startswith("هي ")
+    core = _web_strip_question(q).strip(" ؟?").strip()
+    # شيل أدوات استفهام في الآخر («والده رونالدو مين»).
+    core = re.sub(r"\s+(مين|ايه|هو|هي)\s*$", "", core).strip()
+    if not core:
+        return None
+
+    def _pack(prop, label, name):
+        name = (name or "").strip()
+        if name and len(name.split()) <= 4:
+            return (prop, label, name)
+        return None
+
+    # أ. العلاقة أولاً: «والده رونالدو» / «تاريخ ميلاد رونالدو».
+    for rel in sorted(_WD_RELATIONS, key=len, reverse=True):
+        if core.startswith(rel + " "):
+            return _pack(*_WD_RELATIONS[rel], core[len(rel):].strip())
+    if core.startswith("والده "):
+        name = core[len("والده "):].strip()
+        return _pack("P25", "والدة", name) if feminine \
+            else _pack("P22", "والد", name)
+    # ب. الاسم أولاً: «رونالدو والده» / «رونالدو تاريخ ميلاده».
+    for rel in sorted(_WD_RELATIONS, key=len, reverse=True):
+        if core.endswith(" " + rel):
+            return _pack(*_WD_RELATIONS[rel], core[: -len(rel)].strip())
+    if core.endswith(" والده"):
+        name = core[: -len(" والده")].strip()
+        return _pack("P25", "والدة", name) if feminine \
+            else _pack("P22", "والد", name)
+    return None
+
+
+def _web_wikidata_date(claim) -> str:
+    """تاريخ ويكي بيانات («+1985-02-05T00:00:00Z») →
+    «5 فبراير 1985». دقة السنة بس بترجع السنة لوحدها."""
+    try:
+        time_str = claim["mainsnak"]["datavalue"]["value"]["time"]
+    except Exception:
+        return None
+    m = re.match(r"([+-])(\d+)-(\d{2})-(\d{2})", time_str or "")
+    if not m:
+        return None
+    year, month, day = int(m.group(2)), int(m.group(3)), int(m.group(4))
+    if month == 0:
+        return str(year)
+    if day == 0:
+        return f"{_AR_MONTHS[month - 1]} {year}"
+    return f"{day} {_AR_MONTHS[month - 1]} {year}"
+
+
+async def _web_wikidata_answer(query: str, client=None):
+    """جاوب من ويكي بيانات على سؤال حقيقة شخصية («من هي والده
+    رونالدو؟») — أو None لو السؤال مش من النوع ده أو الحقيقة
+    مش مسجلة. الاسم بيتحل أولاً من لاعبي الموسوعة («رونالدو»
+    → «كريستيانو رونالدو» زي /search بالظبط)، وبعدين بحث
+    ويكي بيانات بالاسم الكامل وقبول أول نتيجة. client: httpx
+    جاهز (للاختبارات) — لو None بيتعمل واحد جديد."""
+    parsed = _web_wikidata_parse(query)
+    if parsed is None:
+        return None
+    prop, label, name = parsed
+    player = _find_player(name)
+    search_name = player["name"] if player else name
+    own_client = client is None
+    if own_client:
+        try:
+            client = _web_client(_WEB_USER_AGENT)
+        except Exception:
+            return None
+    try:
+        search = await _web_fetch_json(
+            client,
+            _WD_API + "?action=wbsearchentities&search="
+            + urllib.parse.quote(search_name)
+            + "&language=ar&format=json&limit=1")
+        results = (search or {}).get("search") or []
+        if not results or not results[0].get("id"):
+            return None
+        qid = results[0]["id"]
+        entity = await _web_fetch_json(
+            client,
+            _WD_API + "?action=wbgetentities&ids=" + qid
+            + "&props=claims%7Clabels&languages=ar%7Cen&format=json")
+        entities = (entity or {}).get("entities") or {}
+        ent = entities.get(qid) or {}
+        claims = (ent.get("claims") or {}).get(prop) or []
+        if not claims:
+            return None
+        labels = ent.get("labels") or {}
+        subject = ((labels.get("ar") or {}).get("value")
+                   or (labels.get("en") or {}).get("value")
+                   or search_name)
+        if prop == "P569":
+            value = _web_wikidata_date(claims[0])
+            if not value:
+                return None
+            return _web_trim_sentence(f"{label} {subject}: {value}.")
+        value_ids = []
+        for claim in claims[:5]:
+            try:
+                v = claim["mainsnak"]["datavalue"]["value"]
+            except Exception:
+                continue
+            if isinstance(v, dict) and v.get("id"):
+                value_ids.append(v["id"])
+        if not value_ids:
+            return None
+        lab = await _web_fetch_json(
+            client,
+            _WD_API + "?action=wbgetentities&ids=" + "%7C".join(value_ids)
+            + "&props=labels&languages=ar%7Cen&format=json")
+        lentities = (lab or {}).get("entities") or {}
+        names = []
+        for vid in value_ids:
+            labs = (lentities.get(vid) or {}).get("labels") or {}
+            nm = ((labs.get("ar") or {}).get("value")
+                  or (labs.get("en") or {}).get("value"))
+            if nm and nm not in names:
+                names.append(nm)
+        if not names:
+            return None
+        return _web_trim_sentence(
+            f"{label} {subject}: {'، '.join(names)}.")
+    except Exception:
+        return None
+    finally:
+        if own_client:
+            try:
+                await client.aclose()
+            except Exception:
+                pass
+
+
 async def _web_send_with_retry(message, text, reply_markup=None):
     """ابعت نص نتيجة بحث (مقسم بأمان لو طويل) مع إعادة محاولة
     واحدة لو الإرسال وقع بخطأ شبكة مؤقت — حصلت قبل كده
@@ -7512,6 +7769,19 @@ async def _send_web_results(message, query: str):
         await _web_send_with_retry(
             message,
             _web_search_text(query, {"snippet": encyc, "url": "", "encyc": True}),
+            reply_markup=back_markup())
+        return
+    # حقائق عن أشخاص من ويكي بيانات («من هي والده رونالدو؟») —
+    # قبل بحث الويب، لأن مقتطفات البحث مبتجاوبهاش صح.
+    try:
+        wd = await _web_wikidata_answer(query)
+    except Exception:
+        logger.exception("خطأ في إجابة ويكي بيانات عن %s", query)
+        wd = None
+    if wd is not None:
+        await _web_send_with_retry(
+            message,
+            _web_search_text(query, {"snippet": wd, "url": "", "wikidata": True}),
             reply_markup=back_markup())
         return
     try:

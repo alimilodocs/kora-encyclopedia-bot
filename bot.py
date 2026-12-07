@@ -22,6 +22,7 @@ import os
 import random
 import shutil
 import ast
+import base64
 import asyncio
 import html
 import httpx
@@ -45,7 +46,7 @@ from telegram import (
     ReplyKeyboardRemove,
     Update,
 )
-from telegram.error import BadRequest
+from telegram.error import BadRequest, NetworkError
 from telegram.ext import (
     Application,
     CallbackQueryHandler,
@@ -6682,12 +6683,22 @@ def services_markup() -> InlineKeyboardMarkup:
 
 # ------------------------------------------------------------------ بحث من الإنترنت /web
 # بحث مجاني من غير أي مفتاح API ولا خدمة مدفوعة، وبيجاوب زي محرك بحث:
-# المصدر الأساسي: DuckDuckGo HTML (lite) — نتائج ويب حقيقية بمقتطفات
+# المصدر الأساسي: بحث Bing (HTML) — نتائج ويب حقيقية بمقتطفات
 #   بتجاوب على الأسئلة مباشرة (مثال: «من هي زوجه هاري كين» →
 #   كاتي كين / كيت جودلاند، متجوزين 19 يونيو 2019).
 #   بيترجع أول 3 نتائج بس — عنوان + سطر مقتطف + لينك حقيقي.
-# البديل: لو DuckDuckGo رجّع صفر نتائج أو فشل، ملخص ويكيبيديا العربية
-#   (REST summary) لأقرب مقال — ملخص واحد نضيف + لينك، مش قائمة نتائج.
+# ملحوظات من التحقق المباشر (7 ديسمبر 2026):
+# - بارامتر setlang=ar بيخلي Bing يرجّع «لا توجد نتائج» للأسئلة
+#   العربية (اتأكد 3 مرات) — فالرابط من غيره خالص.
+# - Bing مش ثابت من نفس الـIP: نفس الرابط مرة يرجّع نتائج عربية
+#   صح ومرة يرجّع نتائج إنجليزية ملهاش علاقة — ففيه فلتر صلة
+#   (كلمة واحدة على الأقل من السؤال لازم تظهر في العنوان/المقتطف)
+#   ومحاولة تانية تلقائية لو أول محاولة مجابتش حاجة صالحة.
+# - لينكات النتائج هي إعادة توجيه Bing (ck/a): اللينك الحقيقي
+#   متشفر base64 في بارامتر u (بعد بادئة a1) — بيتفك مباشرة،
+#   ولو مفيش u بيتحاول تتبع إعادة التوجيه (HEAD ثم GET).
+# البديل: لو Bing رجّع صفر نتائج صالحة أو فشل، ملخص ويكيبيديا
+#   العربية (REST summary) لأقرب مقال — ملخص واحد نضيف + لينك.
 # بونص: سطر «إجابة سريعة» من DuckDuckGo Instant Answer لو موجود بس.
 # تُدرَج في bot.py مباشرة قبل `def main():` — نص عادي فقط، بدون parse_mode.
 WEB_USAGE = (
@@ -6706,8 +6717,7 @@ WEB_PROMPT = (
     "مثال: من هي زوجه هاري كين"
 )
 
-_DDG_LITE_URL = "https://html.duckduckgo.com/html/?q="
-_DDG_LITE_KL = "&kl=ar-eg"
+_BING_URL = "https://www.bing.com/search?q="
 _DDG_URL = (
     "https://api.duckduckgo.com/?format=json&no_html=1&skip_disambig=1&q="
 )
@@ -6717,9 +6727,9 @@ _WIKI_OPENSEARCH_URL = (
 )
 _WIKI_SUMMARY_URL = "https://ar.wikipedia.org/api/rest_v1/page/summary/"
 
-# User-Agent لمتصفح حقيقي — DuckDuckGo HTML بيطلع صفحة تحقق (anomaly)
+# User-Agent لمتصفح حقيقي — Bing وDuckDuckGo بيطلعوا صفحات تحقق
 # للطلبات اللي الـUser-Agent بتاعها مختصر أو شكله بوت.
-_DDG_USER_AGENT = (
+_BING_USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"
 )
@@ -6731,14 +6741,22 @@ _WEB_USER_AGENT = (
 _WEB_MAX_RESULTS = 3
 _WEB_SNIPPET_LEN = 200
 
-# نتيجة DuckDuckGo HTML:
-#   <a class="result__a" href="//duckduckgo.com/l/?uddg=<URL مشفرة>">العنوان</a>
-#   <a class="result__snippet" href="...">المقتطف</a>
-_RE_DDG_LINK = re.compile(
-    r'<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', re.S)
-_RE_DDG_SNIPPET = re.compile(
-    r'<a[^>]*class="result__snippet"[^>]*>(.*?)</a>', re.S)
+# نتيجة بحث Bing:
+#   <li class="b_algo" ...><h2><a href="https://www.bing.com/ck/a?...">
+#   العنوان</a></h2><p>المقتطف</p>...</li>
+_RE_BING_BLOCK = re.compile(r'<li class="b_algo"[^>]*>(.*?)</li>', re.S)
+_RE_BING_TITLE = re.compile(
+    r'<h2[^>]*><a[^>]*href="([^"]+)"[^>]*>(.*?)</a>', re.S)
+_RE_BING_SNIPPET = re.compile(r'<p[^>]*>(.*?)</p>', re.S)
 _RE_TAG = re.compile(r"<[^>]*>")
+
+# كلمات عربية/إنجليزية بتتجاهل في فلتر الصلة (حروف جر وأدوات استفهام).
+_WEB_STOPWORDS = {
+    "من", "هي", "هو", "ما", "في", "على", "إلى", "عن", "هل", "كان",
+    "كانت", "الذي", "التي", "إن", "أن", "لم", "لا", "كيف", "متى",
+    "أين", "كم", "the", "is", "are", "who", "what", "when", "where",
+    "how", "of", "in", "on", "to", "a", "an",
+}
 
 
 def _web_client(user_agent: str = _WEB_USER_AGENT):
@@ -6765,55 +6783,122 @@ def _web_client(user_agent: str = _WEB_USER_AGENT):
 
 
 def _web_clean(text: str, limit: int = 0) -> str:
-    """نضّف نص من HTML: شيل الوسوم وفك الكيانات، وقصّه عند limit لو > 0."""
+    """نضّف نص من HTML: شيل الوسوم وفك الكيانات، وقصّه عند limit لو > 0.
+    كمان بيشيل «…» و«Read more» اللي Bing بيحطها في آخر المقتطفات —
+    دي مش من عندنا، بس شكلها وحش في رد البوت."""
     clean = _RE_TAG.sub("", text or "")
     clean = html.unescape(clean).strip()
+    clean = clean.replace("…", "").replace("\u00a0", " ")
+    clean = re.sub(r"\s*Read more\s*$", "", clean)
+    clean = re.sub(r"\s*Read\s*$", "", clean)
+    clean = clean.strip()
     if limit and len(clean) > limit:
         clean = clean[:limit].rstrip()
     return clean
 
 
-def _web_real_url(href: str) -> str:
-    """فك لينك إعادة توجيه DuckDuckGo //duckduckgo.com/l/?uddg=<URL>
-    للينك الحقيقي. أي لينك تاني بيرجع زي ما هو (من غير //)."""
+def _web_query_tokens(query: str) -> list:
+    """كلمات السؤال اللي ليها معنى (من غير أدوات وحروف الجر) —
+    لفلتر الصلة: نتيجة لازم تحتوي واحدة منها على الأقل."""
+    words = re.findall(r"[\w\u0600-\u06FF]+", query or "")
+    return [w for w in words if len(w) >= 2 and w not in _WEB_STOPWORDS]
+
+
+def _web_is_relevant(query: str, title: str, snippet: str) -> bool:
+    """هل النتيجة دي ليها علاقة بالسؤال؟ Bing أحياناً بيرجّع نتائج
+    ملهاش أي علاقة (مثال: نتائج إنجليزية عن جريدة أمريكية لسؤال
+    عربي) — دي بتتفلتر هنا بدل ما تظهر للمستخدم."""
+    tokens = _web_query_tokens(query)
+    if not tokens:
+        return True
+    haystack = f"{title} {snippet}"
+    return any(tok in haystack for tok in tokens)
+
+
+def _web_bing_url_from_ck(href: str):
+    """فك لينك إعادة توجيه Bing (ck/a) للينك الحقيقي من بارامتر u:
+    قيمته بادئة a1 + base64 للـURL الحقيقي. بيرجع اللينك أو None
+    لو مفيش u أو فك التشفير فشل."""
+    try:
+        params = urllib.parse.parse_qs(urllib.parse.urlparse(href).query)
+        encoded = (params.get("u") or [""])[0]
+        if not encoded or not encoded.startswith("a1"):
+            return None
+        raw = encoded[2:]
+        raw += "=" * (-len(raw) % 4)
+        decoded = base64.urlsafe_b64decode(raw).decode("utf-8", "ignore")
+        decoded = decoded.strip()
+        if decoded.startswith(("http://", "https://")):
+            return decoded
+    except Exception:
+        pass
+    return None
+
+
+async def _web_resolve_redirect(client, href: str) -> str:
+    """تتبع إعادة توجيه (HEAD أولاً ثم GET) لحد ما نوصل للينك
+    الحقيقي — مهلة 5 ثواني لكل محاولة. بيرجع "" لو فشل."""
+    for method in ("head", "get"):
+        try:
+            if method == "head":
+                resp = await client.head(
+                    href, follow_redirects=True, timeout=5.0)
+            else:
+                resp = await client.get(
+                    href, follow_redirects=True, timeout=5.0)
+            final = str(resp.url)
+            if final and "bing.com" not in final:
+                return final
+        except Exception:
+            continue
+    return ""
+
+
+async def _web_bing_real_url(client, href: str) -> str:
+    """حوّل href نتيجة Bing للينك الحقيقي: فك بارامتر u أولاً
+    (مضمون وبيشتغل من غير شبكة)، ولو مفيش u جرّب تتبع إعادة
+    التوجيه. أي لينك مش من Bing بيرجع زي ما هو."""
     href = html.unescape(href or "").strip()
     if not href:
         return ""
     if href.startswith("//"):
         href = "https:" + href
-    if "duckduckgo.com/l/" in href:
-        try:
-            params = urllib.parse.parse_qs(
-                urllib.parse.urlparse(href).query)
-            real = params.get("uddg", [""])[0]
-            if real:
-                return urllib.parse.unquote(real).strip()
-        except Exception:
-            pass
-        return ""
-    return href
+    if "bing.com/ck/a" not in href:
+        return href
+    decoded = _web_bing_url_from_ck(href)
+    if decoded:
+        return decoded
+    return await _web_resolve_redirect(client, href)
 
 
-def _web_parse_ddg(html_text: str) -> list:
-    """حلّل صفحة نتائج DuckDuckGo HTML (regex بس، من غير مكتبات):
-    بيرجع لحد 3 نتائج {title, snippet, url} — اللينكات الحقيقية
-    بعد فك إعادة التوجيه. صفحة التحقق (anomaly) أو صفحة فاضية
-    بترجع [] فالبديل (ويكيبيديا) يشتغل."""
-    if not html_text or "anomaly" in html_text:
+async def _web_parse_bing(html_text: str, query: str, client) -> list:
+    """حلّل صفحة نتائج Bing (regex بس، من غير مكتبات):
+    بيرجع لحد 3 نتائج صالحة {title, snippet, url} — اللينكات
+    الحقيقية بعد الفك، ونتائج ملهاش علاقة بالسؤال بتتفلتر.
+    صفحة «لا توجد نتائج» أو صفحة تحقق بترجع []."""
+    if not html_text:
         return []
-    anchors = _RE_DDG_LINK.findall(html_text)
-    snippets = _RE_DDG_SNIPPET.findall(html_text)
     results = []
-    for i, (href, raw_title) in enumerate(anchors):
+    for block in _RE_BING_BLOCK.findall(html_text):
         if len(results) >= _WEB_MAX_RESULTS:
             break
-        title = _web_clean(raw_title)
+        title_match = _RE_BING_TITLE.search(block)
+        if not title_match:
+            continue
+        title = _web_clean(title_match.group(2))
         if not title:
             continue
-        url = _web_real_url(href)
-        if not url or "duckduckgo.com" in url:
+        snippet = ""
+        for snippet_match in _RE_BING_SNIPPET.finditer(block):
+            snippet = _web_clean(snippet_match.group(1), _WEB_SNIPPET_LEN)
+            if len(snippet) >= 20:
+                break
+            snippet = ""
+        if not _web_is_relevant(query, title, snippet):
             continue
-        snippet = _web_clean(snippets[i], _WEB_SNIPPET_LEN) if i < len(snippets) else ""
+        url = await _web_bing_real_url(client, title_match.group(1))
+        if not url or "bing.com" in url:
+            continue
         results.append({"title": title, "snippet": snippet, "url": url})
     return results
 
@@ -6872,7 +6957,7 @@ async def _web_search(query: str, client=None):
     """ابحث في الويب زي محرك بحث.
 
     بيرجع dict فيه:
-      results: قائمة {title, snippet, url} من DuckDuckGo (حد أقصى 3)
+      results: قائمة {title, snippet, url} من Bing (حد أقصى 3)
                — فاضية لو مفيش نتائج.
       quick: {text, url} من DuckDuckGo Instant Answer أو None.
       wiki: {title, extract, url} من ويكيبيديا أو None (بديل بس).
@@ -6882,23 +6967,33 @@ async def _web_search(query: str, client=None):
     own_client = client is None
     if own_client:
         try:
-            client = _web_client(_DDG_USER_AGENT)
+            client = _web_client(_BING_USER_AGENT)
         except Exception:
             return None
+    contacted = False
     try:
-        ddg_html, ddg_data = await asyncio.gather(
-            _web_fetch_text(
-                client, _DDG_LITE_URL + urllib.parse.quote(query) + _DDG_LITE_KL),
+        bing_html, ddg_data = await asyncio.gather(
+            _web_fetch_text(client, _BING_URL + urllib.parse.quote(query)),
             _web_fetch_json(client, _DDG_URL + urllib.parse.quote(query)),
         )
     except Exception:
         return None
-    finally:
-        if own_client:
-            await client.aclose()
-    if ddg_html is None and ddg_data is None:
-        return None
-    results = _web_parse_ddg(ddg_html or "")
+    if bing_html is not None or ddg_data is not None:
+        contacted = True
+    results = []
+    if bing_html is not None:
+        results = await _web_parse_bing(bing_html, query, client)
+        for _ in range(2):
+            if results:
+                break
+            # Bing مش ثابت من نفس الـIP: نفس الرابط مرة يرجّع
+            # نتائج صح ومرة نتائج ملهاش علاقة — محاولتين زيادة.
+            retry_html = await _web_fetch_text(
+                client, _BING_URL + urllib.parse.quote(query))
+            if retry_html is None:
+                break
+            contacted = True
+            results = await _web_parse_bing(retry_html, query, client)
     quick = None
     abstract = ((ddg_data or {}).get("AbstractText") or "").strip()
     if abstract:
@@ -6908,7 +7003,7 @@ async def _web_search(query: str, client=None):
         }
     wiki = None
     if not results:
-        # DuckDuckGo مجابش حاجة (أو صفحة تحقق) — جرّب ملخص ويكيبيديا.
+        # Bing مجابش حاجة صالحة — جرّب ملخص ويكيبيديا.
         try:
             wiki_client = _web_client(_WEB_USER_AGENT)
         except Exception:
@@ -6916,12 +7011,20 @@ async def _web_search(query: str, client=None):
         if wiki_client is not None:
             try:
                 wiki = await _web_wiki_fallback(query, wiki_client)
+                if wiki is not None:
+                    contacted = True
             except Exception:
                 wiki = None
             finally:
                 await wiki_client.aclose()
         if wiki is None and quick is None:
+            if not contacted:
+                if own_client:
+                    await client.aclose()
+                return None
             return {"results": [], "quick": None, "wiki": None}
+    if own_client:
+        await client.aclose()
     return {"results": results, "quick": quick, "wiki": wiki}
 
 
@@ -6961,6 +7064,19 @@ def _web_search_text(query: str, result: dict) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+async def _web_send_with_retry(message, text, reply_markup=None):
+    """ابعت نص نتيجة بحث (مقسم بأمان لو طويل) مع إعادة محاولة
+    واحدة لو الإرسال وقع بخطأ شبكة مؤقت — حصلت قبل كده
+    (NetworkError في _send_web_results) والمستخدم مخدش أي رد.
+    المحاولة التانية لو فشلت برضه بتتسجل بس من غير ما توقع البوت."""
+    try:
+        await _reply(message, text, reply_markup=reply_markup)
+    except (NetworkError, httpx.HTTPError, TimeoutError, OSError) as exc:
+        logger.warning("إعادة إرسال نتيجة بحث الويب بعد خطأ شبكة: %s", exc)
+        await asyncio.sleep(1)
+        await _reply(message, text, reply_markup=reply_markup)
+
+
 async def _send_web_results(message, query: str):
     """نفّذ بحث الويب وابعت النتائج (مقسمة بأمان لو طويلة)."""
     try:
@@ -6981,12 +7097,13 @@ async def _send_web_results(message, query: str):
             reply_markup=back_markup(),
         )
         return
-    await _reply(message, _web_search_text(query, result),
-                 reply_markup=back_markup())
+    await _web_send_with_retry(
+        message, _web_search_text(query, result),
+        reply_markup=back_markup())
 
 
 async def web_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """/web — بحث مجاني في الإنترنت (DuckDuckGo + ويكيبيديا كبديل).
+    """/web — بحث مجاني في الإنترنت (Bing + ويكيبيديا كبديل).
     /web <كلمة البحث> أو /web لوحده وبعدين اكتب كلمة البحث.
     بحث الموسوعة نفسه لسه شغال زي ما هو في /search.
     """
@@ -6998,7 +7115,6 @@ async def web_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(WEB_PROMPT, reply_markup=back_markup())
         return
     await _send_web_results(update.message, query)
-
 
 # ------------------------------------------------------------------
 # Group gB (EVERYTHING wave): /ahlycaf و/zamalekcaf و/teamrecords

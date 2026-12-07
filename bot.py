@@ -20,7 +20,11 @@ import json
 import logging
 import os
 import random
+import ast
+import asyncio
 import re
+import urllib.parse
+import urllib.request
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
@@ -626,6 +630,7 @@ def main_menu_markup() -> InlineKeyboardMarkup:
         [InlineKeyboardButton("⚔️ مواجهات مباشرة", callback_data="h2h")],
         [InlineKeyboardButton("🎯 هدافو الدوريات", callback_data="leaders")],
         [InlineKeyboardButton("⭐ مفضلتي", callback_data="myfavs")],
+        [InlineKeyboardButton("🌍 خدمات", callback_data="cat:services")],
         [InlineKeyboardButton("❓ مساعدة", callback_data="help")],
     ]
     return InlineKeyboardMarkup(kb)
@@ -684,10 +689,13 @@ HELP_TEXT = (
     "أو شوف هداف دوري الأبطال كل موسم: /uclscorers\n"
     "أو شوف أفضل لاعب في كل موسم: /poty\n"
     "أو شوف هداف كاس العالم في كل نسخة: /wcscorers\n"
+    "أو شوف أفضل لاعب في كل مونديال: /wcbest\n"
+    "أو شوف اللي فازوا بكاس العالم مرتين: /twotimewc\n"
     "أو شوف الكرة الذهبية بالتفصيل (أول 3 كل سنة): /ballondor\n"
     "أو شوف تشكيلة كل عقد: /decadexi\n"
     "أو شوف أكتر لاعب لعب ماتشات في التاريخ: /mostapps\n"
     "أو شوف تشكيلة الدوري المصري عبر التاريخ: /egyptxi\n"
+    "أو شوف أفضل 10 هدافين في تاريخ الدوري المصري: /egyscorers\n"
     "أو شوف سجل مصر في كاس العالم: /egyptwc\n"
     "أو شوف أرقام لا تُكسر: /unbreakable\n"
     "أو شوف أرقام كاس العالم القياسية: /wcrecords\n"
@@ -696,9 +704,31 @@ HELP_TEXT = (
     "أو شوف اللاعبين اللي لعبوا في 5 مونديالات: /fivewc\n"
     "أو شوف أفضل 10 لاعبين أفارقة في التاريخ: /africanxi\n"
     "أو شوف أفضل 10 لاعبين عرب في التاريخ: /arabxi\n"
+    "أو شوف أفضل 10 حراس في التاريخ: /topgk\n"
+    "أو شوف تشكيلة العالم الحالية 2026: /worldxi2026\n"
     "أو شوف تشكيلة إفريقيا والعرب عبر التاريخ: /africaarabxi\n"
     "أو شوف نهائيات دوري الأبطال: /uclfinals\n"
-    "أو شوف نهائيات كاس العالم: /wcfinals"
+    "أو شوف نهائيات كاس العالم: /wcfinals\n"
+    "أو شوف أبطال إفريقيا للأندية: /caftitles\n"
+    "أو شوف نهائيات أمم إفريقيا: /afconfinals\n"
+    "أو شوف أفضل لاعب إفريقي كل سنة: /africanpoty\n"
+    "أو شوف مصر في كأس أمم إفريقيا: /egyptafcon\n"
+    "أو شوف أفضل 10 لاعبين في الدوري المصري: /egytop10\n"
+    "أو شوف أرقام الدوري المصري القياسية: /egyleaguerecords\n"
+    "أو شوف أطول سلسلة تهديف متتالية: /scoringstreak\n"
+    "أو شوف أكتر أهداف في ماتش واحد: /onematch\n"
+    "أو شوف أكتر مدرب فاز بدوري الأبطال: /mostuclcoach\n"
+    "أو شوف أفضل لاعب في دوري الأبطال كل موسم: /uclbest\n"
+    "أو شوف أشهر 10 مباريات في تاريخ كاس العالم: /bestwcmatches\n"
+    "أو شوف أغلى صفقة في التاريخ لكل مركز: /priciest\n"
+    "أو شوف أوقات الصلاة: /pray\n"
+    "أو شوف الطقس: /weather\n"
+    "أو حوّل بين العملات: /convert\n"
+    "أو شوف التاريخ الهجري: /hijri\n"
+    "أو استخدم الحاسبة: /calc\n"
+    "أو اسمع نكتة مصرية: /joke\n"
+    "أو شوف توقيت العالم: /worldclock\n"
+    "أو اقرأ الأذكار: /azkar"
 )
 
 TOUR_MENU_TEXT = "━━━ 🏆 بطولات ━━━\nاختار البطولة من تحت 👇"
@@ -720,6 +750,8 @@ def tour_menu_markup():
          InlineKeyboardButton("🏅 بطولات المنتخبات", callback_data="tr")],
         [InlineKeyboardButton("⭐ نهائيات دوري الأبطال", callback_data="uclfinals"),
          InlineKeyboardButton("🏆 نهائيات كاس العالم", callback_data="wcfinals")],
+        [InlineKeyboardButton("🏆 أبطال إفريقيا للأندية", callback_data="caftitles"),
+         InlineKeyboardButton("🏆 نهائيات أمم إفريقيا", callback_data="afconfinals")],
         [InlineKeyboardButton("🌍 الدوريات الكبرى", callback_data="lg")],
         [InlineKeyboardButton("📜 محطات في تاريخ الكورة", callback_data="history")],
         _back_row("menu"),
@@ -734,7 +766,10 @@ def wc_menu_markup():
          InlineKeyboardButton("📅 مونديال 2026", callback_data="wc:2026")],
         [InlineKeyboardButton("⚽ هداف كل نسخة", callback_data="wcscorers"),
          InlineKeyboardButton("📊 أرقام كاس العالم القياسية", callback_data="wcrecords")],
+        [InlineKeyboardButton("⭐ أفضل لاعب كل نسخة", callback_data="wcbest"),
+         InlineKeyboardButton("🏆 فازوا بالمونديال مرتين", callback_data="twotimewc")],
         [InlineKeyboardButton("🏆 مونديال 2026 بالتفصيل", callback_data="wc:2026detail")],
+        [InlineKeyboardButton("🏆 أشهر 10 مباريات في المونديال", callback_data="bestwcmatches")],
         _back_row("cat:tour"),
     ])
 
@@ -745,6 +780,8 @@ def ucl_menu_markup():
          InlineKeyboardButton("🏆 الأكثر تتويجًا", callback_data="ucl:titles")],
         [InlineKeyboardButton("⚽ الهدافون التاريخيون", callback_data="ucl:scorers")],
         [InlineKeyboardButton("⚽ هداف كل موسم", callback_data="uclscorers")],
+        [InlineKeyboardButton("⭐ أفضل لاعب كل موسم", callback_data="uclbest")],
+        [InlineKeyboardButton("👔 أكتر مدرب فاز باللقب", callback_data="mostuclcoach")],
         _back_row("cat:tour"),
     ])
 
@@ -762,6 +799,7 @@ def tr_menu_markup():
     return InlineKeyboardMarkup([
         [InlineKeyboardButton("🏆 كأس أمم إفريقيا", callback_data="tr:afcon"),
          InlineKeyboardButton("🏆 كوبا أمريكا", callback_data="tr:copa")],
+        [InlineKeyboardButton("🏆 نهائيات أمم إفريقيا", callback_data="afconfinals")],
         [InlineKeyboardButton("🏆 كأس أمم أوروبا", callback_data="tr:euro")],
         [InlineKeyboardButton("⚽ هدافو المنتخبات", callback_data="ntopscorers")],
         [InlineKeyboardButton("⭐ تشكيلة منتخب (أفضل 11)", callback_data="ntxi")],
@@ -790,9 +828,13 @@ def egypt_menu_markup():
          InlineKeyboardButton("🏆 أبطال 2000–2025", callback_data="eg:champ:0")],
         [InlineKeyboardButton("⚽ الهدافون التاريخيون", callback_data="eg:scorers"),
          InlineKeyboardButton("🔥 ديربي القاهرة", callback_data="eg:derby")],
+        [InlineKeyboardButton("⚽ أفضل 10 هدافين في التاريخ", callback_data="egyscorers")],
         [InlineKeyboardButton("🌟 أساطير مصر", callback_data="eg:legends")],
         [InlineKeyboardButton("🇪🇬 مصر في كاس العالم", callback_data="egyptwc")],
         [InlineKeyboardButton("⭐ تشكيلة الدوري المصري عبر التاريخ", callback_data="egyptxi")],
+        [InlineKeyboardButton("🏆 مصر في أمم إفريقيا", callback_data="egyptafcon")],
+        [InlineKeyboardButton("⭐ أفضل 10 في الدوري المصري", callback_data="egytop10"),
+         InlineKeyboardButton("📊 أرقام الدوري القياسية", callback_data="egyleaguerecords")],
         [InlineKeyboardButton("🔴 الأهلي في مونديال الأندية", callback_data="eg:ahlywc")],
         _back_row("menu"),
     ])
@@ -805,9 +847,12 @@ def records_menu_markup():
         [InlineKeyboardButton("🏅 لوحة الشرف", callback_data="top")],
         [InlineKeyboardButton("🌟 تشكيلة الأحلام", callback_data="dreamxi"),
          InlineKeyboardButton("💰 أغلى الصفقات", callback_data="transfers")],
+        [InlineKeyboardButton("💰 أغلى صفقة لكل مركز", callback_data="priciest")],
         [InlineKeyboardButton("👑 أكثر اللاعبين تتويجًا", callback_data="decorated")],
         [InlineKeyboardButton("🏟️ أكتر لاعب لعب ماتشات", callback_data="mostapps"),
          InlineKeyboardButton("💎 أرقام لا تُكسر", callback_data="unbreakable")],
+        [InlineKeyboardButton("🔥 أطول سلسلة تهديف", callback_data="scoringstreak"),
+         InlineKeyboardButton("🎯 أكتر أهداف في ماتش واحد", callback_data="onematch")],
         [InlineKeyboardButton("⚡ أسرع هدف في كل بطولة", callback_data="fastestgoals"),
          InlineKeyboardButton("👑 أكتر لاعب فاز بالأبطال", callback_data="mostucl")],
         [InlineKeyboardButton("🌍 لاعبو الـ5 مونديالات", callback_data="fivewc")],
@@ -852,6 +897,12 @@ def players_markup(page: int, ctx=None):
                                   callback_data="arabxi")],
             [InlineKeyboardButton("🌍⚽ تشكيلة إفريقيا والعرب عبر التاريخ",
                                   callback_data="africaarabxi")]]
+    rows.append([InlineKeyboardButton("🧤 أفضل حراس في التاريخ",
+                                      callback_data="topgk"),
+                 InlineKeyboardButton("🌍 تشكيلة العالم الحالية 2026",
+                                      callback_data="worldxi2026")])
+    rows.append([InlineKeyboardButton("🥇 أفضل لاعب إفريقي كل سنة",
+                                      callback_data="africanpoty")])
     rows.append([InlineKeyboardButton("🎲 لاعب عشوائي",
                                       callback_data="randomplayer")])
     rows += kb.inline_keyboard
@@ -2602,6 +2653,9 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         elif cb == "transfers":
             await _edit(query, TRANSFERS_CARD,
                         InlineKeyboardMarkup([_back_row("cat:records")]))
+        elif cb == "priciest":
+            await _edit(query, PRICIEST_TEXT,
+                        InlineKeyboardMarkup([_back_row("cat:records")]))
         elif cb == "playeroftheday":
             await _edit(query, _player_of_the_day_text(),
                         InlineKeyboardMarkup([_back_row("menu")]))
@@ -2653,6 +2707,12 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         elif cb == "unbreakable":
             await _edit(query, UNBREAKABLE_TEXT,
                         InlineKeyboardMarkup([_back_row("cat:records")]))
+        elif cb == "scoringstreak":
+            await _edit(query, SCORINGSTREAK_TEXT,
+                        InlineKeyboardMarkup([_back_row("cat:records")]))
+        elif cb == "onematch":
+            await _edit(query, ONEMATCH_TEXT,
+                        InlineKeyboardMarkup([_back_row("cat:records")]))
         elif cb == "fastestgoals":
             await _edit(query, FASTEST_GOALS_TEXT,
                         InlineKeyboardMarkup([_back_row("cat:records")]))
@@ -2677,6 +2737,12 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         elif cb == "arabxi":
             await _edit(query, ARABXI_TEXT,
                         InlineKeyboardMarkup([_back_row("cat:players")]))
+        elif cb == "topgk":
+            await _edit(query, TOPGK_TEXT,
+                        InlineKeyboardMarkup([_back_row("cat:players")]))
+        elif cb == "worldxi2026":
+            await _edit(query, WORLDXI2026_TEXT,
+                        InlineKeyboardMarkup([_back_row("cat:players")]))
         elif cb == "africaarabxi":
             await _edit(query, AFRICA_ARAB_XI_TEXT,
                         InlineKeyboardMarkup([_back_row("cat:players")]))
@@ -2689,6 +2755,21 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         elif cb == "wcfinals":
             await _edit(query, WC_FINALS_TEXT,
                         InlineKeyboardMarkup([_back_row("cat:tour")]))
+        elif cb == "caftitles":
+            await _edit(query, CAF_TITLES_MENU_TEXT, caf_titles_markup())
+        elif cb.startswith("caftitles:"):
+            idx = int(cb.split(":")[1])
+            await _edit(query, CAF_TITLES_TEXTS[idx],
+                        InlineKeyboardMarkup([_back_row("caftitles")]))
+        elif cb == "afconfinals":
+            await _edit(query, AFCON_FINALS_MENU_TEXT, afcon_finals_markup())
+        elif cb.startswith("afconfinals:"):
+            idx = int(cb.split(":")[1])
+            await _edit(query, AFCON_FINALS_TEXTS[idx],
+                        InlineKeyboardMarkup([_back_row("afconfinals")]))
+        elif cb == "bestwcmatches":
+            await _edit(query, BEST_WC_MATCHES_TEXT,
+                        InlineKeyboardMarkup([_back_row("wc")]))
 
         # --- التصنيفات الرئيسية ---
         elif cb == "families":
@@ -2699,6 +2780,42 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
                         InlineKeyboardMarkup([_back_row("cat:tour")]))
 
         # --- التصنيفات الرئيسية ---
+        elif cb == "cat:services":
+            await _edit(query, SERVICES_MENU_TEXT, services_markup())
+        elif cb == "svc:pray":
+            await _edit(query, PRAY_USAGE,
+                        InlineKeyboardMarkup([_back_row("cat:services")]))
+        elif cb == "svc:weather":
+            await _edit(query, WEATHER_USAGE,
+                        InlineKeyboardMarkup([_back_row("cat:services")]))
+        elif cb == "svc:convert":
+            await _edit(query, CONVERT_USAGE,
+                        InlineKeyboardMarkup([_back_row("cat:services")]))
+        elif cb == "svc:hijri":
+            await _edit(query, HIJRI_USAGE,
+                        InlineKeyboardMarkup([_back_row("cat:services")]))
+        elif cb == "svc:calc":
+            await _edit(query, CALC_USAGE,
+                        InlineKeyboardMarkup([_back_row("cat:services")]))
+        elif cb == "svc:joke":
+            await _edit(query, JOKE_USAGE,
+                        InlineKeyboardMarkup([_back_row("cat:services")]))
+        elif cb == "svc:worldclock":
+            await _edit(query, WORLDCLOCK_USAGE,
+                        InlineKeyboardMarkup([_back_row("cat:services")]))
+        elif cb == "svc:azkar":
+            await _edit(query, AZKAR_USAGE,
+                        InlineKeyboardMarkup([_back_row("cat:services")]))
+        elif cb == "joke":
+            await _edit(query, _joke_text(), _joke_markup())
+        elif cb == "azkar":
+            await _edit(query, AZKAR_MENU_TEXT, azkar_markup())
+        elif cb == "azkar:morning":
+            await _edit(query, _azkar_text("morning"),
+                        _azkar_screen_markup("morning"))
+        elif cb == "azkar:evening":
+            await _edit(query, _azkar_text("evening"),
+                        _azkar_screen_markup("evening"))
         elif cb == "cat:tour":
             await _edit(query, TOUR_MENU_TEXT, tour_menu_markup())
         elif cb == "cat:players":
@@ -2730,6 +2847,12 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         elif cb == "wcscorers":
             await _edit(query, WC_TOP_SCORERS_TEXT,
+                        InlineKeyboardMarkup([_back_row("wc")]))
+        elif cb == "wcbest":
+            await _edit(query, WC_BEST_PLAYER_TEXT,
+                        InlineKeyboardMarkup([_back_row("wc")]))
+        elif cb == "twotimewc":
+            await _edit(query, TWOTIME_WC_TEXT,
                         InlineKeyboardMarkup([_back_row("wc")]))
 
         elif cb == "wcrecords":
@@ -2763,6 +2886,12 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         elif cb == "uclscorers":
             await _edit(query, UCL_SCORERS_CARD,
                         InlineKeyboardMarkup([_back_row("ucl")]))
+        elif cb == "uclbest":
+            await _edit(query, UCLBEST_TEXT,
+                        InlineKeyboardMarkup([_back_row("ucl")]))
+        elif cb == "mostuclcoach":
+            await _edit(query, MOSTUCLCOACH_TEXT,
+                        InlineKeyboardMarkup([_back_row("ucl")]))
 
         # --- الكرة الذهبية ---
 
@@ -2787,6 +2916,12 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
             page = int(cb.split(":")[1])
             await _edit(query, BALLON_DOR_PARTS[page],
                         _ballondor_markup(page))
+        elif cb == "africanpoty":
+            await _edit(query, AFRICAN_POTY_PART1_TEXT, _africanpoty_markup(0))
+        elif cb.startswith("africanpoty:"):
+            page = int(cb.split(":")[1])
+            await _edit(query, AFRICAN_POTY_PARTS[page],
+                        _africanpoty_markup(page))
 
         # --- لاعبون / مدربون / أندية ---
 
@@ -2879,6 +3014,9 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         elif cb == "eg:scorers":
             await _edit(query, EG_SCORERS_TEXT,
                         InlineKeyboardMarkup([_back_row("eg")]))
+        elif cb == "egyscorers":
+            await _edit(query, EGY_SCORERS_TEXT,
+                        InlineKeyboardMarkup([_back_row("eg")]))
         elif cb == "eg:derby":
             await _edit(query, EG_DERBY_TEXT,
                         InlineKeyboardMarkup([_back_row("eg")]))
@@ -2891,6 +3029,15 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         elif cb == "egyptxi":
             await _edit(query, EGYPT_XI_TEXT,
+                        InlineKeyboardMarkup([_back_row("cat:egypt")]))
+        elif cb == "egyptafcon":
+            await _edit(query, EGYPT_AFCON_TEXT,
+                        InlineKeyboardMarkup([_back_row("cat:egypt")]))
+        elif cb == "egytop10":
+            await _edit(query, EGY_TOP10_TEXT,
+                        InlineKeyboardMarkup([_back_row("cat:egypt")]))
+        elif cb == "egyleaguerecords":
+            await _edit(query, EGY_LEAGUE_RECORDS_TEXT,
                         InlineKeyboardMarkup([_back_row("cat:egypt")]))
         elif cb == "eg:ahlywc":
             await _edit(query, AHLY_CWC_TEXT,
@@ -4405,6 +4552,87 @@ async def africaarabxi_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(AFRICA_ARAB_XI_TEXT, reply_markup=back_markup())
 
 
+# --- Group gD: new feature (/egyscorers) ---
+def _egy_scorers_card() -> str:
+    """بطاقة هدافي الدوري المصري عبر التاريخ — بلوك لكل لاعب:
+    الترتيب والاسم وعدد الأهداف في سطر، وتحتها الأندية في سطر،
+    وسطر فاضي بين كل بلوك والتاني (نفس ستايل _top10_card)."""
+    lines = [
+        "━━━ ⚽ هدافو الدوري المصري عبر التاريخ ━━━",
+        "",
+        "أفضل 10 هدافين في الدوري من 1948 👇",
+        "",
+    ]
+    for i, p in enumerate(data.EGY_SCORERS_ALLTIME):
+        lines.append(f"{_RANK_EMOJI[i]} {p['name']} — {p['goals']} هدفًا")
+        lines.append(f"▸ {p['clubs']}")
+        lines.append("")
+    lines += [
+        "📌 عبد الله السعيد لسه بيلعب — ورقمه بيزيد",
+        "",
+        "📅 الأرقام حتى 6 ديسمبر 2026",
+    ]
+    return "\n".join(lines)
+
+
+EGY_SCORERS_TEXT = _egy_scorers_card()
+
+
+async def egyscorers_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /egyscorers — أفضل 10 هدافين في تاريخ الدوري المصري."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(EGY_SCORERS_TEXT, reply_markup=back_markup())
+
+# --- Group gA: new features (/topgk, /worldxi2026) ---
+TOPGK_TEXT = _top10_card(
+    "━━━ 🧤 أفضل حراس في التاريخ ━━━", data.TOP_GK)
+
+
+async def topgk_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /topgk — أفضل 10 حراس في التاريخ."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(TOPGK_TEXT, reply_markup=back_markup())
+
+
+def _world_xi_2026_card() -> str:
+    """بطاقة تشكيلة العالم الحالية 2026 (4-3-3) — سطر واحد لكل لاعب:
+    الاسم + المركز + النادي الحالي + سبب الاختيار، متقسمة
+    حراسة/دفاع/وسط/هجوم. السطر الطويل بيتقسم بـ _wrap على 64 حرف."""
+    lines = [
+        "━━━ 🌍 تشكيلة العالم الحالية — 2026 ━━━",
+        "",
+        "أفضل 11 لاعب في العالم — خطة 4-3-3 👇",
+        "",
+    ]
+    current_line = None
+    for entry in data.WORLD_XI_2026:
+        if entry["line"] != current_line:
+            if current_line is not None:
+                lines.append("")
+            current_line = entry["line"]
+            lines.append(f"{_LINE_ICONS.get(current_line, '⭐')} {current_line}")
+        lines.append(_wrap(
+            f"▸ {entry['name']} — {entry['pos']} — {entry['club']} — "
+            f"{entry['reason']}", indent="    "))
+    lines += [
+        "",
+        "📌 دي اختيارات الموسوعة — مش تشكيلة رسمية",
+        "📅 حسب موسم 2025-26 والكرة الذهبية 2026",
+    ]
+    return "\n".join(lines)
+
+
+WORLDXI2026_TEXT = _world_xi_2026_card()
+
+
+async def worldxi2026_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /worldxi2026 — تشكيلة العالم الحالية 2026 (4-3-3)."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(WORLDXI2026_TEXT, reply_markup=back_markup())
+
 def _finals_line(f: dict) -> str:
     """سطر نهائي واحد: السنة — البطل × الوصيف النتيجة.
     ملاحظة 1950 الطويلة بتتشال من السطر وبتتشرح في هامش البطاقة."""
@@ -4576,6 +4804,1571 @@ async def fivewc_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 
+
+
+
+# ===== BEGIN BUILDERS =====
+# --- Group gB: new features (/caftitles, /afconfinals) ---
+
+
+def _caf_title_line(t: dict) -> str:
+    """سطر بطل واحد: السنة — البطل × الوصيف."""
+    return f"• {t['year']} — {t['winner']} × {t['runner_up']}"
+
+
+CAF_TITLES_ERAS = [
+    ("1965–1996", [t for t in data.CAF_TITLES if t["year"] <= 1996]),
+    ("1997–2026", [t for t in data.CAF_TITLES if t["year"] >= 1997]),
+]
+
+
+def _caf_titles_card(era_idx: int) -> str:
+    """بطاقة أبطال إفريقيا للأندية لحقبة واحدة — كل بطل في سطر."""
+    label, titles = CAF_TITLES_ERAS[era_idx]
+    lines = [
+        f"━━━ 🏆 أبطال إفريقيا للأندية ({label}) ━━━",
+        "",
+        f"كل بطل من {label} 👇",
+        "",
+    ]
+    lines += [_caf_title_line(t) for t in titles]
+    lines += [
+        "",
+        _wrap("📌 البطولة كان اسمها كأس إفريقيا للأندية البطلة لحد 1996، وبقت دوري أبطال إفريقيا من 1997"),
+        "",
+        "👑 الأهلي أكتر نادي فاز باللقب — 12 مرة",
+        "",
+        "📅 الأرقام حتى ديسمبر 2026",
+    ]
+    return "\n".join(lines)
+
+
+CAF_TITLES_TEXTS = [_caf_titles_card(i) for i in range(len(CAF_TITLES_ERAS))]
+
+
+CAF_TITLES_MENU_TEXT = (
+    "━━━ 🏆 أبطال إفريقيا للأندية ━━━\n"
+    "كل بطل من 1965 لحد 2026 — اختار الحقبة 👇"
+)
+
+
+def caf_titles_markup() -> InlineKeyboardMarkup:
+    """زرار لكل حقبة + رجوع للبطولات."""
+    kb = [[InlineKeyboardButton(f"🏆 {label}", callback_data=f"caftitles:{i}")]
+          for i, (label, _t) in enumerate(CAF_TITLES_ERAS)]
+    kb.append(_back_row("cat:tour"))
+    return InlineKeyboardMarkup(kb)
+
+
+AFCON_FINALS_ERAS = [
+    ("1957–1994", [f for f in data.AFCON_FINALS if f["year"] <= 1994]),
+    ("1996–2025", [f for f in data.AFCON_FINALS if f["year"] >= 1996]),
+]
+
+
+def _afcon_finals_card(era_idx: int) -> str:
+    """بطاقة نهائيات أمم إفريقيا لحقبة واحدة — كل نهائي في سطر:
+    السنة — البطل × الوصيف النتيجة (وركلات الترجيح والوقت الإضافي
+    مكتوبين في النتيجة نفسها)."""
+    label, finals = AFCON_FINALS_ERAS[era_idx]
+    lines = [
+        f"━━━ 🏆 نهائيات أمم إفريقيا ({label}) ━━━",
+        "",
+        f"كل نهائي من {label} 👇",
+        "",
+    ]
+    lines += [_finals_line(f) for f in finals]
+    if era_idx == 0:
+        lines += [
+            "",
+            _wrap("📌 1959 و1976 مفيش نهائي رسمي — البطل اتحسم بدوري نهائي من مجموعة"),
+        ]
+    if era_idx == 1:
+        lines += [
+            "",
+            _wrap("📌 نهائي 2025 اتلعب 18 يناير 2026 والسنغال كسبت 1–0 بعد وقت إضافي — اللقب اتسحب مؤقتاً بقرار استئناف في مارس 2026، ورجع للسنغال بقرار CAS في 24 نوفمبر 2026"),
+        ]
+    lines += ["", "📅 الأرقام حتى ديسمبر 2026"]
+    return "\n".join(lines)
+
+
+AFCON_FINALS_TEXTS = [_afcon_finals_card(i) for i in range(len(AFCON_FINALS_ERAS))]
+
+
+AFCON_FINALS_MENU_TEXT = (
+    "━━━ 🏆 نهائيات أمم إفريقيا ━━━\n"
+    "كل نهائي من 1957 لحد 2025 — اختار الحقبة 👇"
+)
+
+
+def afcon_finals_markup() -> InlineKeyboardMarkup:
+    """زرار لكل حقبة + رجوع لبطولات المنتخبات."""
+    kb = [[InlineKeyboardButton(f"🏆 {label}", callback_data=f"afconfinals:{i}")]
+          for i, (label, _f) in enumerate(AFCON_FINALS_ERAS)]
+    kb.append(_back_row("tr"))
+    return InlineKeyboardMarkup(kb)
+
+async def caftitles_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /caftitles — أبطال إفريقيا للأندية، رسالة لكل حقبة."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(CAF_TITLES_TEXTS[0])
+    await update.message.reply_text(
+        CAF_TITLES_TEXTS[1], reply_markup=back_markup())
+
+
+async def afconfinals_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /afconfinals — نهائيات أمم إفريقيا، رسالة لكل حقبة."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(AFCON_FINALS_TEXTS[0])
+    await update.message.reply_text(
+        AFCON_FINALS_TEXTS[1], reply_markup=back_markup())
+
+# --- BEGIN EXECUTABLE ---
+
+
+def _wc_best_player_line(e: dict) -> str:
+    """سطر نسخة واحدة: السنة — اللاعب (المنتخب)."""
+    return f"• {e['year']} — {e['player']} ({e['team']})"
+
+
+def _wc_best_player_card() -> str:
+    """بطاقة أفضل لاعب في كل مونديال — قسمين: الأفضل حسب النقاد
+    (1930–1978، مفيش جايزة رسمية) والكرة الذهبية الرسمية
+    (1982–2026). ميسي الوحيد اللي كسبها مرتين."""
+    critics = [e for e in data.WC_BEST_PLAYER if not e["official"]]
+    official = [e for e in data.WC_BEST_PLAYER if e["official"]]
+    lines = [
+        "━━━ 🏆 أفضل لاعب في كل مونديال ━━━",
+        "",
+        "أفضل لاعب في كل نسخة من 1930 لحد 2026 👇",
+        "",
+        "⭐ الأفضل حسب النقاد (1930–1978)",
+    ]
+    lines += [_wc_best_player_line(e) for e in critics]
+    lines += [
+        "",
+        "🏆 الكرة الذهبية الرسمية (1982–2026)",
+    ]
+    lines += [_wc_best_player_line(e) for e in official]
+    lines += [
+        "",
+        _wrap("📌 الجايزة الرسمية بدأت 1982 — اللي قبلها اختيارات نقاد ومؤرخين مش جايزة رسمية"),
+        _wrap("📌 الفيفا نفسها معترفة باختيار ماريو كيمبس أحسن لاعب في 1978"),
+        _wrap("📌 ميسي الوحيد اللي كسب الكرة الذهبية مرتين (2014 و2022)"),
+        "",
+        "📅 الأرقام حتى 7 ديسمبر 2026",
+    ]
+    return "\n".join(lines)
+
+
+WC_BEST_PLAYER_TEXT = _wc_best_player_card()
+
+
+async def wcbest_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /wcbest — أفضل لاعب في كل مونديال 1930–2026."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(
+        WC_BEST_PLAYER_TEXT,
+        reply_markup=InlineKeyboardMarkup([_back_row("wc")]))
+
+
+def _twotime_wc_card() -> str:
+    """بطاقة اللي فازوا بكاس العالم أكتر من مرة — بيليه (3 ألقاب)
+    في بلوك لوحده فوق، وبعدين الـ20 اللي فازوا مرتين متقسمين
+    مجموعات حسب البطولتين اللي فازوا بيهم."""
+    three = [p for p in data.WC_MULTI_WINNERS if p["titles"] == 3]
+    two = [p for p in data.WC_MULTI_WINNERS if p["titles"] == 2]
+    lines = [
+        "━━━ 🏆 اللي فازوا بكاس العالم مرتين ━━━",
+        "",
+        "21 لاعب بس في التاريخ فازوا بالمونديال أكتر من مرة 👇",
+        "",
+    ]
+    for p in three:
+        lines.append(f"👑 {p['name']} — {p['team']}")
+        lines.append(f"▸ 3 ألقاب: {p['years']}")
+        lines.append("▸ الوحيد في التاريخ اللي فاز 3 مرات")
+        lines.append("")
+    groups = {}
+    for p in two:
+        groups.setdefault((p["team"], p["years"]), []).append(p["name"])
+    flags = {"إيطاليا": "🇮🇹", "البرازيل": "🇧🇷", "الأرجنتين": "🇦🇷"}
+    for (team, years), names in groups.items():
+        y1, y2 = [y.strip() for y in years.split("،")]
+        if len(names) == 1:
+            count = "لاعب واحد"
+        elif len(names) == 2:
+            count = "لاعبان"
+        else:
+            count = f"{len(names)} لاعبين"
+        lines.append(f"{flags.get(team, '🏆')} {team} — {y1} و{y2} ({count})")
+        lines += [f"• {n}" for n in names]
+        lines.append("")
+    if lines and lines[-1] == "":
+        lines.pop()
+    lines += [
+        "",
+        _wrap("📌 اللقب بيتحسب للي كان في قايمة الفريق الفايز حتى لو ملعبش — كاستيليو كان احتياطي في البطولتين، وباساريلا ملعبش ولا دقيقة في 1986"),
+        _wrap("📌 بيليه اتصاب في 1962 ولعب ماتش واحد بس، والفيفا ادته ميدالية الفوز بعدين"),
+        "",
+        "📅 الأرقام حتى 7 ديسمبر 2026",
+    ]
+    return "\n".join(lines)
+
+
+TWOTIME_WC_TEXT = _twotime_wc_card()
+
+
+async def twotimewc_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /twotimewc — اللاعبون اللي فازوا بكاس العالم مرتين (وبيليه 3)."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(
+        TWOTIME_WC_TEXT,
+        reply_markup=InlineKeyboardMarkup([_back_row("wc")]))
+
+
+
+
+"""
+إضافات بوت — المجموعة gA (تُدرج في bot.py قبل def main() مباشرة،
+بعد تعريف _top10_card).
+الأوامر الجديدة: /africanpoty و/egyptafcon و/egytop10 و/egyleaguerecords.
+نفس ستايل الكود الموجود: نص عادي بدون parse_mode، سطور قصيرة
+(كل سطر ≤ 64 حرفًا — والسطور الطويلة بتتقسم بـ _wrap)، والبطاقات
+مبنية مرة واحدة عند التشغيل (cache)، والرد بـ _reply/_edit زي باقي البوت.
+"""
+
+# --- Group gA: new features (/africanpoty, /egyptafcon, /egytop10, /egyleaguerecords) ---
+
+
+def _african_poty_line(e: tuple) -> str:
+    """سطر سنة واحدة: السنة — الفائز — الجنسية، أو «لم تُمنح»."""
+    year, winner, nat = e
+    if winner is None:
+        return f"• {year} — لم تُمنح"
+    return f"• {year}: {winner} — {nat}"
+
+
+def _african_poty_card(entries, label: str) -> str:
+    """جزء من قايمة أفضل لاعب إفريقي — سطر واحد لكل سنة."""
+    lines = [
+        "━━━ 🥇 أفضل لاعب إفريقي ━━━",
+        "",
+        f"كل الفائزين — {label} 👇",
+        "",
+    ]
+    lines += [_african_poty_line(e) for e in entries]
+    lines += ["", "📌 1970–1991: جائزة فرانس فوتبول"]
+    lines.append("📌 من 1992: جائزة الكاف الرسمية")
+    years = {e[0] for e in entries}
+    if 1993 in years:
+        lines.append("📌 1993: فرانس فوتبول اختارت عبيدي بيليه")
+    if 1994 in years:
+        lines.append("📌 1994: فرانس فوتبول اختارت جورج ويا")
+    if any(e[1] is None for e in entries):
+        lines.append("📌 2020 و2021: لم تُمنح")
+    if 2026 in years:
+        most = "، ".join(
+            f"{n} ({c} مرات)" for n, c, _y in data.AFRICAN_POTY_MOST)
+        lines.append(_wrap(f"📌 الأكثر فوزًا: {most}", indent="  "))
+    lines.append("📅 الأرقام حتى 7 ديسمبر 2026")
+    return "\n".join(lines)
+
+
+AFRICAN_POTY_PART1_TEXT = _african_poty_card(
+    [e for e in data.AFRICAN_POTY if e[0] <= 1997], "1970–1997")
+AFRICAN_POTY_PART2_TEXT = _african_poty_card(
+    [e for e in data.AFRICAN_POTY if e[0] >= 1998], "1998–2026")
+
+AFRICAN_POTY_PARTS = [AFRICAN_POTY_PART1_TEXT, AFRICAN_POTY_PART2_TEXT]
+
+
+def _africanpoty_markup(page: int) -> InlineKeyboardMarkup:
+    """تنقّل بين جزأي القايمة + رجوع لقسم اللاعبين."""
+    kb = []
+    nav = _pager_row("africanpoty", page, len(AFRICAN_POTY_PARTS))
+    if nav:
+        kb.append(nav)
+    kb.append(_back_row("cat:players"))
+    return InlineKeyboardMarkup(kb)
+
+
+async def africanpoty_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /africanpoty — أفضل لاعب إفريقي كل سنة (1970–2026)،
+    في رسالتين: 1970–1997 و1998–2026.
+    ملاحظة: في سنتي التداخل (1993 و1994) المعروض هو فائز الكاف،
+    وفائز فرانس فوتبول مذكور في هامش الجزء الأول."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await _reply(update.message, AFRICAN_POTY_PART1_TEXT,
+                 _africanpoty_markup(0))
+    await _reply(update.message, AFRICAN_POTY_PART2_TEXT,
+                 _africanpoty_markup(1))
+
+
+def _egypt_afcon_card() -> str:
+    """بطاقة مصر في كأس أمم إفريقيا — الألقاب، كل النهائيات العشرة
+    (الفائز 🥇 والوصيف 🥈)، وأرقام مصر في البطولة."""
+    eg = data.EGYPT_AFCON
+    lines = [
+        "━━━ 🇪🇬 مصر في كأس أمم إفريقيا ━━━",
+        "",
+        "🏆 7 ألقاب — الرقم القياسي في البطولة",
+        "1957، 1959، 1986، 1998،",
+        "2006، 2008، 2010",
+        "",
+        "📋 كل النهائيات (10) 👇",
+        "",
+    ]
+    for f in eg["finals"]:
+        medal = "🥇" if f["won"] else "🥈"
+        lines.append(f"{medal} {f['year']} — {f['opponent']} {f['score']}")
+    lines += [
+        "",
+        "📊 أرقام مصر في البطولة:",
+        f"▸ شاركت في {eg['appearances']} نسخة — الأكثر في التاريخ",
+        "▸ 3 ألقاب متتالية (2006، 2008، 2010)",
+        "▸ الوحيدة اللي فازت 3 مرات ورا بعض",
+        f"▸ {eg['last_place']}",
+        "",
+        f"▸ أكتر لاعب شارك: {eg['most_apps_player']}",
+        f"▸ {eg['most_apps_n']} نسخ — {eg['most_apps_years']}",
+        f"▸ هداف مصر في البطولة: {eg['top_scorer']}",
+        f"▸ {eg['top_scorer_goals']} هدفًا في 8 ماتشات بس",
+        f"▸ أكبر فوز: {eg['biggest_win']}",
+        f"▸ أكبر فوز بفارق: {eg['biggest_win_margin']}",
+        "▸ أكبر خسارة: غير مسجلة في المصادر",
+        "",
+        "📌 1959 حسمت بمباراة فاصلة في المجموعة",
+        "📌 2021 لُعبت في 2022 بس باسم نسخة 2021",
+        "📅 الأرقام حتى ديسمبر 2026",
+    ]
+    return "\n".join(lines)
+
+
+EGYPT_AFCON_TEXT = _egypt_afcon_card()
+
+
+async def egyptafcon_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /egyptafcon — مصر في كأس أمم إفريقيا: الألقاب والنهائيات والأرقام."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(EGYPT_AFCON_TEXT, reply_markup=back_markup())
+
+
+EGY_TOP10_TEXT = _top10_card(
+    "━━━ 🇪🇬 أفضل 10 لاعبين في الدوري المصري ━━━", data.EGY_TOP10)
+
+
+async def egytop10_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /egytop10 — أفضل 10 لاعبين في الدوري المصري عبر التاريخ
+    (اختيارات الموسوعة — مش تصنيف رسمي)."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(EGY_TOP10_TEXT, reply_markup=back_markup())
+
+
+def _egy_league_records_card() -> str:
+    """بطاقة أرقام الدوري المصري القياسية — بلوك لكل رقم (العنوان،
+    صاحب الرقم، الرقم والسنة، وملاحظة قصيرة)، وسطر فاضي بين كل بلوك والتاني.
+    الرقم اللي مش موثق بيتكتب «غير مسجلة في المصادر» بدل رقم مخترع."""
+    lines = ["━━━ 📊 أرقام الدوري المصري القياسية ━━━", ""]
+    for i, r in enumerate(data.EGY_LEAGUE_RECORDS, 1):
+        lines.append(f"{i}. {r['title']}")
+        lines.append(f"▸ {r['holder']}")
+        if r.get("number"):
+            num = f"▸ {r['number']}"
+            if r.get("year"):
+                num += f" — {r['year']}"
+            lines.append(_wrap(num, indent="  ") if len(num) > 64 else num)
+        if r.get("note"):
+            lines.append(_wrap(f"▸ {r['note']}", indent="  "))
+        lines.append("")
+    lines.append("📅 الأرقام حتى ديسمبر 2026")
+    return "\n".join(lines)
+
+
+EGY_LEAGUE_RECORDS_TEXT = _egy_league_records_card()
+
+
+async def egyleaguerecords_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /egyleaguerecords — أرقام الدوري المصري القياسية."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(EGY_LEAGUE_RECORDS_TEXT,
+                                    reply_markup=back_markup())
+
+
+# --- Group gB: new features (/scoringstreak, /onematch, /mostuclcoach, /uclbest) ---
+# يُدرَج هذا الكود في bot.py مباشرة قبل `def main():` كما هو.
+
+
+def _scoringstreak_card() -> str:
+    """بطاقة أطول سلسلة تهديف متتالية — بلوك لكل لاعب (الترتيب، الاسم،
+    عدد الماتشات، والنادي والدوري والموسم)، وسطر فاضي بين كل بلوك والتاني."""
+    lines = [
+        "━━━ 🔥 أطول سلسلة تهديف متتالية ━━━",
+        "",
+        "أطول سلسلة ماتشات دوري متتالية سجّل فيها لاعب 👇",
+        "",
+    ]
+    for i, s in enumerate(data.SCORING_STREAKS):
+        lines += [
+            f"{_RANK_EMOJI[i]} {s['player']} — {s['matches']} مباراة",
+            f"▸ {s['club']} — {s['league']} — {s['season']}",
+        ]
+        if s.get("note"):
+            lines.append(_wrap(f"▸ {s['note']}", indent="  "))
+        lines.append("")
+    lines += [
+        "📌 ماتشات الدوري بس — من غير الكؤوس والمنتخب",
+        "📅 الأرقام حتى ديسمبر 2026",
+    ]
+    return "\n".join(lines)
+
+
+SCORINGSTREAK_TEXT = _scoringstreak_card()
+
+
+async def scoringstreak_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /scoringstreak — أطول سلسلة تهديف متتالية في الدوري."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(SCORINGSTREAK_TEXT, reply_markup=back_markup())
+
+
+def _onematch_card() -> str:
+    """بطاقة أكتر أهداف في ماتش واحد — بلوك لكل لاعب (الترتيب، الاسم،
+    عدد الأهداف، والماتش والبطولة والسنة)، وسطر فاضي بين كل بلوك والتاني."""
+    lines = [
+        "━━━ 🎯 أكتر أهداف في ماتش واحد ━━━",
+        "",
+        "أكتر أهداف سجّلها لاعب واحد في ماتش رسمي واحد 👇",
+        "",
+    ]
+    for i, e in enumerate(data.ONEMATCH_GOALS):
+        lines += [
+            f"{_RANK_EMOJI[i]} {e['player']} — {_goals_word(e['goals'])}",
+            f"▸ {e['match']} — {e['comp']} {e['year']}",
+        ]
+        if e.get("note"):
+            lines.append(_wrap(f"▸ {e['note']}", indent="  "))
+        lines.append("")
+    lines += [
+        "📌 دوريات الدرجة الأولى والكؤوس والمنتخبات بس",
+        "📌 من غير الوديات وماتشات الدرجات الدنيا والهواة",
+        "📅 الأرقام حتى ديسمبر 2026",
+    ]
+    return "\n".join(lines)
+
+
+ONEMATCH_TEXT = _onematch_card()
+
+
+async def onematch_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /onematch — أكتر أهداف للاعب واحد في ماتش رسمي واحد."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(ONEMATCH_TEXT, reply_markup=back_markup())
+
+
+def _mostuclcoach_card() -> str:
+    """بطاقة أكتر مدرب فاز بدوري الأبطال — بلوك لكل مدرب (الترتيب، الاسم،
+    عدد الألقاب، والأندية والسنوات)، وسطر فاضي بين كل بلوك والتاني."""
+    lines = [
+        "━━━ 👔 أكتر مدرب فاز بدوري الأبطال ━━━",
+        "",
+        "المدربون الأكثر فوزًا بكأس أوروبا / دوري الأبطال 👇",
+        "",
+    ]
+    for i, c in enumerate(data.MOST_UCL_COACH):
+        titles = _plural_ar(c["titles"], "لقب واحد", "لقبان", "ألقاب", "لقبًا")
+        lines += [
+            f"{_RANK_EMOJI[i]} {c['name']} — {titles}",
+            _wrap(f"▸ {c['details']}", indent="  "),
+        ]
+        if c.get("note"):
+            lines.append(_wrap(f"▸ {c['note']}", indent="  "))
+        lines.append("")
+    lines.append("📅 الأرقام حتى ديسمبر 2026")
+    return "\n".join(lines)
+
+
+MOSTUCLCOACH_TEXT = _mostuclcoach_card()
+
+
+async def mostuclcoach_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /mostuclcoach — أكتر مدرب فاز بدوري الأبطال."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(
+        MOSTUCLCOACH_TEXT,
+        reply_markup=InlineKeyboardMarkup([_back_row("ucl")]))
+
+
+def _uclbest_line(s: dict) -> str:
+    """سطر موسم واحد: الموسم — اللاعب (النادي).
+    الفائزون بالجائزة الرسمية من يويفا (من 2021–22) بيتعلموا بـ 🏆،
+    والمواسم الأقدم اختيارات الموسوعة — مش جائزة رسمية."""
+    one = f"• {s['season']} — {s['player']} ({s['club']})"
+    if s.get("official"):
+        one += " 🏆"
+    if len(one) <= 64:
+        return one
+    return _wrap(one, indent="  ")
+
+
+def _uclbest_card() -> str:
+    """بطاقة أفضل لاعب في دوري الأبطال كل موسم — سطر واحد لكل موسم،
+    من أول نسخة بنظام دوري الأبطال (1992–93) لحد 2025–26."""
+    lines = [
+        "━━━ ⭐ أفضل لاعب في دوري الأبطال كل موسم ━━━",
+        "",
+        "أفضل لاعب كل موسم من 1992–93 لحد 2025–26 👇",
+        "",
+        "📌 الجائزة الرسمية من يويفا بدأت 2021–22 (🏆)",
+        "والمواسم الأقدم اختيارات الموسوعة — مش جائزة رسمية",
+        "",
+    ]
+    for s in data.UCL_BEST:
+        lines.append(_uclbest_line(s))
+    lines += ["", "📅 الأرقام حتى ديسمبر 2026"]
+    return "\n".join(lines)
+
+
+UCLBEST_TEXT = _uclbest_card()
+
+
+async def uclbest_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /uclbest — أفضل لاعب في دوري الأبطال في كل موسم."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(
+        UCLBEST_TEXT,
+        reply_markup=InlineKeyboardMarkup([_back_row("ucl")]))
+
+
+"""
+إضافات بوت — Group gC: /bestwcmatches و /priciest.
+تُدرج في bot.py مباشرة قبل `def main():` كما هي (بدون تعديل أي سطر موجود).
+تعتمد على ما هو موجود أصلًا في bot.py: _RANK_EMOJI و _wrap و _touch_user
+و back_markup و _back_row، وعلى بيانات data.BEST_WC_MATCHES
+و data.PRICIEST_BY_POSITION.
+نص عادي فقط، بدون parse_mode ولا HTML ولا Markdown.
+"""
+
+
+def _best_wc_matches_card() -> str:
+    """بطاقة أشهر 10 مباريات في تاريخ كاس العالم — بلوك لكل مباراة:
+    الترتيب والسنة والفريقان والنتيجة والدور، وبعدها السبب في سطر
+    (أو سطرين لو طويل)، وسطر فاضي بين كل بلوك والتاني."""
+    lines = [
+        "━━━ 🏆 أشهر 10 مباريات في تاريخ كاس العالم ━━━",
+        "",
+        "📌 حسب اختيارات الموسوعة — مش تصنيف رسمي",
+        "",
+    ]
+    for i, m in enumerate(data.BEST_WC_MATCHES):
+        lines.append(
+            f"{_RANK_EMOJI[i]} {m['year']} — {m['team1']} {m['score']} {m['team2']}"
+        )
+        lines.append(f"▸ {m['stage']}")
+        lines.append(_wrap(f"▸ {m['reason']}", indent="  "))
+        lines.append("")
+    lines.append("📅 الأرقام حتى ديسمبر 2026 — المصدر: FIFA")
+    return "\n".join(lines)
+
+
+BEST_WC_MATCHES_TEXT = _best_wc_matches_card()
+
+
+async def bestwcmatches_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /bestwcmatches — أشهر 10 مباريات في تاريخ كاس العالم."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(BEST_WC_MATCHES_TEXT, reply_markup=back_markup())
+
+
+def _priciest_card() -> str:
+    """بطاقة أغلى صفقة في التاريخ لكل مركز — بلوك لكل مركز:
+    المركز واللاعب، وبعدها الناديين والسنة والسعر، وسطر فاضي بين كل بلوك والتاني."""
+    lines = [
+        "━━━ 💰 أغلى صفقة في التاريخ لكل مركز ━━━",
+        "",
+    ]
+    for p in data.PRICIEST_BY_POSITION:
+        fee = f"{p['fee_eur_m']:g} مليون يورو"
+        lines += [
+            f"{p['emoji']} {p['position']}: {p['player']}",
+            f"▸ من {p['from_club']} إلى {p['to_club']}",
+            f"▸ {p['year']} — {fee}",
+            "",
+        ]
+    lines += [
+        "📌 باليورو (Transfermarkt) — بالباوند الرقم يختلف:",
+        "▸ ماغواير أغلى مدافع بالباوند (80 مليون باوند 2019)",
+        "",
+        "📅 الأرقام حتى ديسمبر 2026 — المصدر: Transfermarkt",
+    ]
+    return "\n".join(lines)
+
+
+PRICIEST_TEXT = _priciest_card()
+
+
+async def priciest_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /priciest — أغلى صفقة في التاريخ لكل مركز."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(PRICIEST_TEXT, reply_markup=back_markup())
+# ============================ خدمات غير كروية 🌍 ============================
+# -*- coding: utf-8 -*-
+"""
+إضافات ميزتي مواقيت الصلاة والتاريخ الهجري — /pray و /hijri.
+تُدرَج في bot.py مباشرة قبل `def main():` كما هي، بدون تعديل أي سطر موجود.
+
+الاعتماديات الجديدة (انظر wiring.txt):
+- `asyncio` و `urllib.request` و `urllib.parse` (مكتبة قياسية).
+- `hijri-converter` (يُضاف لـ requirements.txt) — للتاريخ الهجري في /hijri.
+  لو الاستيراد فشل وقت التشغيل، /hijri بيقع على Aladhan API بدلها.
+- مواقيت الصلاة من Aladhan API المجاني (من غير مفتاح):
+  https://api.aladhan.com/v1/timingsByCity
+"""
+
+try:
+    from hijri_converter import Gregorian as _HijriGregorian
+    _HIJRI_AVAILABLE = True
+except Exception:  # المكتبة مش مثبّتة — /hijri هيستخدم Aladhan كبديل
+    _HijriGregorian = None
+    _HIJRI_AVAILABLE = False
+
+
+# ------------------------------------------------------------------ ثوابت
+PRAY_USAGE = (
+    "🕌 مواقيت الصلاة\n"
+    "\n"
+    "اكتب /pray عشان تشوف مواقيت القاهرة،\n"
+    "أو /pray جدة عشان أي مدينة تانية."
+)
+
+HIJRI_USAGE = (
+    "🌙 التاريخ الهجري\n"
+    "\n"
+    "اكتب /hijri عشان تشوف تاريخ النهاردة\n"
+    "بالهجري والميلادي."
+)
+
+# أسماء الشهور الميلادية بالعربي (للعرض فقط).
+_GREG_MONTHS_AR = [
+    "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+    "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر",
+]
+
+# أسماء الشهور الهجرية بالعربي (احتياطي، لو المكتبة مش متاحة).
+_HIJRI_MONTHS_AR = [
+    "محرم", "صفر", "ربيع الأول", "ربيع الآخر",
+    "جمادى الأولى", "جمادى الآخرة", "رجب", "شعبان",
+    "رمضان", "شوال", "ذو القعدة", "ذو الحجة",
+]
+
+# مدينة مشهورة برّه مصر ← بلدها (المفتاح بعد normalize()).
+# أي مدينة مش هنا بتتفترض مصر.
+_CITY_COUNTRY = {
+    # السعودية
+    "جده": "Saudi Arabia",
+    "مكه": "Saudi Arabia",
+    "المدينه": "Saudi Arabia",
+    "المدينه المنوره": "Saudi Arabia",
+    "الرياض": "Saudi Arabia",
+    "الدمام": "Saudi Arabia",
+    "الخبر": "Saudi Arabia",
+    "jeddah": "Saudi Arabia",
+    "makkah": "Saudi Arabia",
+    "mecca": "Saudi Arabia",
+    "medina": "Saudi Arabia",
+    "madinah": "Saudi Arabia",
+    "riyadh": "Saudi Arabia",
+    "dammam": "Saudi Arabia",
+    # الإمارات
+    "دبي": "United Arab Emirates",
+    "ابوظبي": "United Arab Emirates",
+    "dubai": "United Arab Emirates",
+    "abu dhabi": "United Arab Emirates",
+    # قطر
+    "الدوحه": "Qatar",
+    "doha": "Qatar",
+    # الكويت
+    "الكويت": "Kuwait",
+    "kuwait": "Kuwait",
+    # الأردن (عمّان — بعد التطبيع بتبقى "عمان")
+    "عمان": "Jordan",
+    "amman": "Jordan",
+    # لبنان
+    "بيروت": "Lebanon",
+    "beirut": "Lebanon",
+    # تونس
+    "تونس": "Tunisia",
+    "tunis": "Tunisia",
+    # الجزائر
+    "الجزاير": "Algeria",
+    "algiers": "Algeria",
+    # المغرب
+    "الدار البيضاء": "Morocco",
+    "كازابلانكا": "Morocco",
+    "casablanca": "Morocco",
+    # العراق
+    "بغداد": "Iraq",
+    "baghdad": "Iraq",
+    # تركيا
+    "اسطنبول": "Turkey",
+    "استانبول": "Turkey",
+    "istanbul": "Turkey",
+    # أوروبا وأمريكا
+    "لندن": "United Kingdom",
+    "london": "United Kingdom",
+    "باريس": "France",
+    "paris": "France",
+    "نيويورك": "United States",
+    "new york": "United States",
+}
+
+_PRAYER_LABELS = [
+    ("Fajr", "الفجر"),
+    ("Sunrise", "الشروق"),
+    ("Dhuhr", "الظهر"),
+    ("Asr", "العصر"),
+    ("Maghrib", "المغرب"),
+    ("Isha", "العشاء"),
+]
+
+_SERVICE_ERROR = "الخدمة مش متاحة دلوقتي، جرّب بعد شوية 🙏"
+_CITY_ERROR = "مش لاقي المدينة دي، اتأكد من الاسم وجرّب تاني 🙏"
+
+
+# ------------------------------------------------------------------ أدوات
+def _city_country(city: str) -> str:
+    """بلد المدينة: معروفة برّه مصر ← بلدها، غير كده مصر."""
+    return _CITY_COUNTRY.get(normalize(city), "Egypt")
+
+
+def _clean_time(value: str) -> str:
+    """شيل لاحقة المنطقة الزمنية زي (EET) أو (+03) من وقت الصلاة."""
+    return re.sub(r"\s*\(.*?\)\s*$", "", str(value)).strip()
+
+
+def _greg_date_ar(day: int, month: int, year: int) -> str:
+    """تاريخ ميلادي بالعربي: 7 ديسمبر 2026."""
+    return f"{day} {_GREG_MONTHS_AR[month - 1]} {year}"
+
+
+def _aladhan_fetch(city: str, country: str) -> dict:
+    """جيب مواقيت الصلاة + التاريخ الهجري من Aladhan (دالة متزامنة).
+
+    بتتنادى من جوه asyncio.to_thread عشان متوقفش البوت.
+    بترمي ValueError لو الـ API رجّع كود مش 200 (زي مدينة مش معروفة).
+    """
+    url = (
+        "https://api.aladhan.com/v1/timingsByCity"
+        f"?city={urllib.parse.quote(city)}"
+        f"&country={urllib.parse.quote(country)}"
+        "&method=5"
+    )
+    req = urllib.request.Request(url, headers={"User-Agent": "KoraEncyclopediaBot/1.0"})
+    with urllib.request.urlopen(req, timeout=8) as resp:
+        payload = json.load(resp)
+    code = payload.get("code")
+    if code != 200:
+        raise ValueError(f"Aladhan code={code}: {payload.get('status')}")
+    return payload["data"]
+
+
+def _strip_diacritics(text: str) -> str:
+    """شيل التشكيل بس (من غير ما تغيّر الحروف) — عشان اسم الشهر يطلع نضيف."""
+    return re.sub(r"[ًٌٍَُِّْـ]", "", str(text))
+
+
+def _hijri_from_aladhan(data: dict) -> tuple:
+    """طلّع (يوم، شهر بالعربي، سنة) الهجري من رد Aladhan."""
+    hijri = data["date"]["hijri"]
+    month_ar = hijri["month"].get("ar") or _HIJRI_MONTHS_AR[int(hijri["month"]["number"]) - 1]
+    # الـ API بيرجع الشهر بالتشكيل ("جُمادى الآخرة") — شيله عشان يبقى
+    # زي ناتج مكتبة hijri-converter بالظبط.
+    return int(hijri["day"]), _strip_diacritics(month_ar), int(hijri["year"])
+
+
+# ------------------------------------------------------------------ /pray
+async def pray_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /pray — مواقيت الصلاة لمدينة (الافتراضي: القاهرة)."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    city = " ".join(context.args).strip() if context.args else "القاهرة"
+    country = _city_country(city)
+    try:
+        data = await asyncio.to_thread(_aladhan_fetch, city, country)
+    except ValueError:
+        await update.message.reply_text(_CITY_ERROR, reply_markup=back_markup())
+        return
+    except Exception:
+        await update.message.reply_text(_SERVICE_ERROR, reply_markup=back_markup())
+        return
+
+    timings = data["timings"]
+    greg = data["date"]["gregorian"]
+    h_day, h_month, h_year = _hijri_from_aladhan(data)
+    lines = [
+        "━━━ 🕌 مواقيت الصلاة ━━━",
+        "",
+        f"📍 المدينة: {city}",
+        f"📅 ميلادي: {_greg_date_ar(int(greg['day']), int(greg['month']['number']), int(greg['year']))}",
+        f"🌙 هجري: {h_day} {h_month} {h_year}هـ",
+        "",
+    ]
+    for key, label in _PRAYER_LABELS:
+        lines.append(f"{label}: {_clean_time(timings[key])}")
+    await update.message.reply_text("\n".join(lines), reply_markup=back_markup())
+
+
+# ------------------------------------------------------------------ /hijri
+async def hijri_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /hijri — تاريخ النهاردة بالهجري والميلادي."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    today = _cairo_today()
+
+    hijri = None
+    if _HIJRI_AVAILABLE:
+        try:
+            hijri = _HijriGregorian(today.year, today.month, today.day).to_hijri()
+        except Exception:
+            hijri = None
+
+    if hijri is not None:
+        h_day, h_year = hijri.day, hijri.year
+        try:
+            h_month = hijri.month_name(language="ar")
+        except Exception:
+            h_month = _HIJRI_MONTHS_AR[hijri.month - 1]
+    else:
+        # بديل: التاريخ الهجري من Aladhan (القاهرة).
+        try:
+            data = await asyncio.to_thread(_aladhan_fetch, "Cairo", "Egypt")
+            h_day, h_month, h_year = _hijri_from_aladhan(data)
+        except Exception:
+            await update.message.reply_text(_SERVICE_ERROR, reply_markup=back_markup())
+            return
+
+    lines = [
+        "━━━ 🌙 التاريخ الهجري ━━━",
+        "",
+        f"📅 ميلادي: {_greg_date_ar(today.day, today.month, today.year)}",
+        f"🌙 هجري: {h_day} {h_month} {h_year}هـ",
+        "",
+        f"النهاردة يوم {h_day} من شهر {h_month} سنة {h_year}هـ",
+    ]
+    await update.message.reply_text("\n".join(lines), reply_markup=back_markup())
+
+
+# -*- coding: utf-8 -*-
+"""
+إضافتا الطقس والساعة العالمية — بوت موسوعة الكورة ⚽
+تُدرَج في bot.py مباشرة قبل `def main():` كما هي.
+
+الاستيرادات الجديدة (تُضاف لأعلى الملف — شوف wiring.txt):
+    import asyncio
+    import urllib.parse
+    import urllib.request
+"""
+
+# ------------------------------------------------------------------ الطقس
+
+
+WEATHER_USAGE = (
+    "━━━ 🌤️ الطقس ━━━\n\n"
+    "اكتب /weather واسم المدينة عشان تعرف طقسها دلوقتي.\n\n"
+    "مثال:\n"
+    "/weather القاهرة\n"
+    "/weather جدة\n"
+    "/weather London\n\n"
+    "من غير اسم مدينة هيجيبلك طقس القاهرة."
+)
+
+
+# وصف مختصر لأكواد الطقس بتاعة WMO (اللي بيرجعها Open-Meteo)
+_WMO_DESC = {
+    0: "صافي ☀️",
+    1: "صافي غالبًا",
+    2: "غائم جزئيًا ⛅",
+    3: "غائم ☁️",
+    45: "ضباب 🌫️",
+    48: "ضباب متجمد 🌫️",
+    51: "رذاذ خفيف 🌧️",
+    53: "رذاذ 🌧️",
+    55: "رذاذ كثيف 🌧️",
+    61: "مطر خفيف 🌧️",
+    63: "مطر 🌧️",
+    65: "مطر غزير 🌧️",
+    71: "ثلج خفيف ❄️",
+    73: "ثلج ❄️",
+    75: "ثلج كثيف ❄️",
+    80: "زخات مطر خفيفة 🌧️",
+    81: "زخات مطر 🌧️",
+    82: "زخات مطر غزيرة 🌧️",
+    95: "عاصفة رعدية ⛈️",
+}
+
+
+def _wmo_desc(code) -> str:
+    """حوّل كود WMO لوصف عربي قصير؛ كود مش معروف → «طقس غير محدد»."""
+    try:
+        return _WMO_DESC.get(int(code), "طقس غير محدد")
+    except (TypeError, ValueError):
+        return "طقس غير محدد"
+
+
+def _fetch_json(url: str):
+    """جيب JSON من URL — دي دالة متزامنة، بتتنادى من خلال
+    asyncio.to_thread عشان متوقفش البوت."""
+    req = urllib.request.Request(url, headers={"User-Agent": "MiloDocsBot/1.0"})
+    with urllib.request.urlopen(req, timeout=8) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+async def weather_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /weather — طقس مدينة دلوقتي (افتراضي: القاهرة).
+    بيستخدم Open-Meteo المجاني من غير مفتاح:
+    geocoding عشان يحوّل اسم المدينة لإحداثيات، وبعدها forecast."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    city = " ".join(context.args).strip() if context.args else "القاهرة"
+    try:
+        geo_url = (
+            "https://geocoding-api.open-meteo.com/v1/search?"
+            f"name={urllib.parse.quote(city)}&count=1&language=ar&format=json"
+        )
+        geo = await asyncio.to_thread(_fetch_json, geo_url)
+        results = (geo or {}).get("results") or []
+        if not results:
+            await update.message.reply_text(
+                "مش لاقي المدينة دي، جرّب تكتب اسمها بالإنجليزي 🙂",
+                reply_markup=back_markup(),
+            )
+            return
+        place = results[0]
+        name = place.get("name") or city
+        country = place.get("country") or ""
+        lat = place.get("latitude")
+        lon = place.get("longitude")
+        fc_url = (
+            "https://api.open-meteo.com/v1/forecast?"
+            f"latitude={lat}&longitude={lon}"
+            "&current=temperature_2m,relative_humidity_2m,"
+            "apparent_temperature,wind_speed_10m,weather_code"
+        )
+        fc = await asyncio.to_thread(_fetch_json, fc_url)
+        cur = (fc or {}).get("current") or {}
+        if "temperature_2m" not in cur:
+            raise ValueError("no current weather in response")
+        temp = round(cur["temperature_2m"])
+        feels = round(cur["apparent_temperature"])
+        humidity = round(cur["relative_humidity_2m"])
+        wind = round(cur["wind_speed_10m"])
+        desc = _wmo_desc(cur.get("weather_code"))
+        place_line = f"{name}، {country}" if country else name
+        lines = [
+            f"━━━ 🌤️ طقس {name} ━━━",
+            "",
+            f"📍 {place_line}",
+            f"🌡️ الحرارة: {temp}° مئوية",
+            f"🤔 الإحساس: {feels}° مئوية",
+            f"💧 الرطوبة: {humidity}%",
+            f"💨 الرياح: {wind} كم/س",
+            f"☁️ الحالة: {desc}",
+        ]
+        await update.message.reply_text(
+            "\n".join(lines), reply_markup=back_markup()
+        )
+    except Exception as e:
+        logger.warning("weather_cmd فشل لمدينة %r: %s", city, e)
+        await update.message.reply_text(
+            "الخدمة مش متاحة دلوقتي، جرّب بعد شوية 🌤️",
+            reply_markup=back_markup(),
+        )
+
+
+# ------------------------------------------------------------------ الساعة العالمية
+
+
+WORLDCLOCK_USAGE = (
+    "━━━ 🕐 الساعة العالمية ━━━\n\n"
+    "اكتب /worldclock عشان تشوف الساعة دلوقتي في:\n"
+    "القاهرة، مكة، دبي، لندن، باريس، نيويورك، طوكيو."
+)
+
+
+# (الاسم بالعربي، المنطقة الزمنية) — ترتيب العرض
+_WORLDCLOCK_CITIES = [
+    ("القاهرة", "Africa/Cairo"),
+    ("مكة", "Asia/Riyadh"),
+    ("دبي", "Asia/Dubai"),
+    ("لندن", "Europe/London"),
+    ("باريس", "Europe/Paris"),
+    ("نيويورك", "America/New_York"),
+    ("طوكيو", "Asia/Tokyo"),
+]
+
+def _fmt_time_12h(dt) -> str:
+    """وقت بصيغة 12 ساعة مع ص/م، مثال: 03:07 م."""
+    h = dt.hour
+    suffix = "ص" if h < 12 else "م"
+    h12 = h % 12 or 12
+    return f"{h12:02d}:{dt.minute:02d} {suffix}"
+
+
+def _worldclock_text() -> str:
+    """نص الساعة العالمية — بايثون نقي (zoneinfo)، من غير شبكة."""
+    today = _cairo_today()
+    date_line = f"📅 {today.day} {_AR_MONTHS[today.month - 1]} {today.year}"
+    lines = [
+        "━━━ 🕐 الساعة في العالم ━━━",
+        "",
+        date_line,
+        "",
+    ]
+    for label, tz_name in _WORLDCLOCK_CITIES:
+        try:
+            now = datetime.now(ZoneInfo(tz_name))
+            lines.append(f"• {label}: {_fmt_time_12h(now)}")
+        except Exception:
+            lines.append(f"• {label}: غير متاحة")
+    return "\n".join(lines)
+
+
+async def worldclock_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /worldclock — الساعة دلوقتي في 7 مدن حول العالم."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(
+        _worldclock_text(), reply_markup=back_markup()
+    )
+
+
+# -*- coding: utf-8 -*-
+"""
+إضافات بوت موسوعة الكورة — /convert (تحويل عملات) و /calc (آلة حاسبة).
+python-telegram-bot v21+ — نص عادي بس (من غير parse_mode)، عربي مصري.
+
+طريقة التركيب في bot.py (من غير أي تعديل تاني):
+  1) القسم 1 (الاستيرادات) يتحط في أول الملف مع باقي الاستيرادات.
+  2) القسم 2 (كل اللي تحت) يتحط قبل `def main():` مباشرة.
+  3) سطور التسجيل في main() وسطور HELP_TEXT موجودة في wiring.txt.
+
+ملحوظة: الدوال `normalize` و`_touch_user` و`back_markup` و`_cairo_today`
+موجودة أصلًا في bot.py، والملف ده بيستخدمها زي ما هي.
+"""
+
+
+# ======================================================================
+# القسم 2: الكود — يتحط قبل `def main():`
+# ======================================================================
+
+# ------------------------------------------------------------------ تحويل عملات
+
+CONVERT_USAGE = (
+    "━━━ 💱 تحويل عملات ━━━\n"
+    "\n"
+    "اكتب:\n"
+    "/convert المبلغ العملة العملة\n"
+    "\n"
+    "مثال:\n"
+    "/convert 100 USD EGP\n"
+    "/convert 100 دولار أمريكي جنيه\n"
+    "\n"
+    "العملات المدعومة:\n"
+    "دولار، يورو، جنيه إسترليني\n"
+    "ريال سعودي، درهم إماراتي، جنيه مصري"
+)
+
+CONVERT_UNSUPPORTED_TEXT = (
+    "العملة دي مش مدعومة، العملات المدعومة:\n"
+    "دولار، يورو، جنيه إسترليني\n"
+    "ريال سعودي، درهم إماراتي، جنيه مصري"
+)
+
+CONVERT_ERROR_TEXT = "خدمة العملات مش متاحة دلوقتي، جرّب بعد شوية 💱"
+
+# الكود → الاسم العربي اللي بيظهر في النتائج.
+_CURRENCY_AR = {
+    "USD": "دولار أمريكي",
+    "EUR": "يورو",
+    "GBP": "جنيه إسترليني",
+    "SAR": "ريال سعودي",
+    "AED": "درهم إماراتي",
+    "EGP": "جنيه مصري",
+}
+
+# الكود → كل الأسماء المقبولة (كود إنجليزي + عربي + اختصارات).
+# بتتكتب بالشكل الطبيعي، و`normalize` بتاعة bot.py بتوحّد
+# (أ/إ/آ → ا، ة → ه، ى → ي، وبتشيل التشكيل والتطويل).
+_CURRENCY_ALIASES = {
+    "USD": ["usd", "دولار", "دولار أمريكي", "$"],
+    "EUR": ["eur", "يورو", "€"],
+    "GBP": ["gbp", "جنيه إسترليني", "باوند", "إسترليني", "£"],
+    "SAR": ["sar", "ريال", "ريال سعودي", "ر.س"],
+    "AED": ["aed", "درهم", "درهم إماراتي", "د.إ"],
+    "EGP": ["egp", "جنيه", "جنيه مصري", "ج.م"],
+}
+
+
+def _norm_curr(text: str) -> str:
+    """تطبيع اسم عملة: normalize بتاعة البوت + شيل «ال» من أول كل كلمة
+    (عشان «الدولار» و«دولار» يبقوا واحد)."""
+    words = []
+    for w in normalize(text).split():
+        if len(w) > 3 and w.startswith("ال"):
+            w = w[2:]
+        words.append(w)
+    return " ".join(words)
+
+
+_CURRENCY_LOOKUP = {
+    _norm_curr(alias): code
+    for code, aliases in _CURRENCY_ALIASES.items()
+    for alias in aliases
+}
+
+# أسعار الصرف: open.er-api.com/v6 أساسي، وexchangerate-api.com/v4 احتياطي.
+# الاتنين مجانيين ومن غير مفتاح، ونفس المزوّد، وبيغطوا الـ166 عملة
+# (منهم EGP وSAR وAED). فرانكفورتر اتجرّب وطلع 404 على EGP وSAR
+# لأنه مبني على أسعار البنك المركزي الأوروبي ومفيهوش العملات دي أصلًا.
+_RATES_URL_V6 = "https://open.er-api.com/v6/latest/{base}"
+_RATES_URL_V4 = "https://api.exchangerate-api.com/v4/latest/{base}"
+
+_AR_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
+
+_FILLER_WORDS = {"to", "into", "من", "الى", "إلى", "ل"}
+
+
+def _ar_date(iso: str) -> str:
+    """حوّل تاريخ ISO (2026-12-07) لشكل عربي: 7 ديسمبر 2026."""
+    try:
+        d = date.fromisoformat(iso)
+        return f"{d.day} {_AR_MONTHS[d.month - 1]} {d.year}"
+    except Exception:
+        return iso or "اليوم"
+
+
+def _fmt_money(value: float) -> str:
+    """رقم فلوس: فواصل آلاف، و2 خانة عشرية للأرقام ≥ 1، و4 خانات للأصغر،
+    مع قص الأصفار الزيادة (100 → «100»، و53.92 → «53.92»)."""
+    decimals = 2 if abs(value) >= 1 else 4
+    text = f"{value:,.{decimals}f}"
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text
+
+
+def _parse_amount(token: str):
+    """حوّل أول توكن لرقم (بيقبل الأرقام العربية ١٢٣ والفاصلة العشرية).
+    بيرجع (المبلغ، باقي التوكن) — باقي التوكن لكلمة لازقة زي 100USD."""
+    raw = token.strip().translate(_AR_DIGITS).replace("٫", ".").replace("٬", "")
+    match = re.match(r"^([0-9]+(?:[.,][0-9]+)?)(.*)$", raw)
+    if not match:
+        return None, ""
+    num, rest = match.group(1), match.group(2).strip()
+    if "," in num:
+        if re.fullmatch(r"\d{1,3}(,\d{3})+(\.\d+)?", num):
+            num = num.replace(",", "")  # فاصلة آلاف: 1,000
+        else:
+            num = num.replace(",", ".")  # فاصلة عشرية: 100,5
+    try:
+        value = float(num)
+    except ValueError:
+        return None, ""
+    if value <= 0 or value > 1e12:
+        return None, ""
+    return value, rest
+
+
+def _resolve_currencies(tokens):
+    """من باقي التوكنات بعد المبلغ، طلّع (من، إلى).
+    بيجرّب كل نقطة تقسيم ممكنة عشان الأسماء العربية من كلمتين
+    (مثال: «دولار أمريكي جنيه» → USD وEGP)."""
+    tokens = [t for t in tokens if _norm_curr(t) not in _FILLER_WORDS]
+    for i in range(1, len(tokens)):
+        left = _norm_curr(" ".join(tokens[:i]))
+        right = _norm_curr(" ".join(tokens[i:]))
+        if left in _CURRENCY_LOOKUP and right in _CURRENCY_LOOKUP:
+            return _CURRENCY_LOOKUP[left], _CURRENCY_LOOKUP[right]
+    return None
+
+
+def _fetch_rates_sync(base: str):
+    """جيب أسعار الصرف لعملة الأساس — متزامن (بيتنادى من to_thread).
+    بيجرّب v6 الأول وبعدين v4، وبيرجع (قاموس الأسعار، تاريخ ISO)."""
+    last_error = None
+    for url in (_RATES_URL_V6.format(base=base),
+                _RATES_URL_V4.format(base=base)):
+        try:
+            req = urllib.request.Request(
+                url, headers={"User-Agent": "muse-bot/1.0"})
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+            rates = payload.get("rates") or {}
+            if not rates:
+                continue
+            iso_date = payload.get("date")  # v4: "2026-12-07"
+            if not iso_date:
+                utc = payload.get("time_last_update_utc")  # v6
+                if utc:
+                    dt = datetime.strptime(utc, "%a, %d %b %Y %H:%M:%S %z")
+                    iso_date = dt.date().isoformat()
+            return rates, iso_date or _cairo_today().isoformat()
+        except Exception as e:  # noqa: BLE001 — أي عطل شبكة = جرّب اللي بعده
+            last_error = e
+    raise last_error if last_error is not None else RuntimeError("no rates")
+
+
+async def _get_rates(base: str):
+    """غلاف غير متزامن حوالين _fetch_rates_sync — بيرجع (أسعار، تاريخ)
+    أو (None, None) لو الخدمة مش متاحة."""
+    try:
+        return await asyncio.to_thread(_fetch_rates_sync, base)
+    except Exception:
+        return None, None
+
+
+def _convert_card(amount, from_code, to_code, result, rate, iso_date):
+    """بطاقة نتيجة التحويل — قيمة واحدة في كل سطر."""
+    return (
+        "━━━ 💱 تحويل عملات ━━━\n"
+        "\n"
+        f"{_fmt_money(amount)} {_CURRENCY_AR[from_code]}\n"
+        "=\n"
+        f"{_fmt_money(result)} {_CURRENCY_AR[to_code]}\n"
+        "\n"
+        "سعر الصرف:\n"
+        f"1 {_CURRENCY_AR[from_code]} = "
+        f"{_fmt_money(rate)} {_CURRENCY_AR[to_code]}\n"
+        "\n"
+        f"📅 أسعار يوم {_ar_date(iso_date)}"
+    )
+
+
+async def convert_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /convert — حوّل مبلغ بين عملتين.
+    الصيغتين: /convert 100 USD EGP و /convert 100 دولار أمريكي جنيه."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    if update.message is None:
+        return
+    args = list(context.args) if context.args else []
+    if not args:
+        await update.message.reply_text(
+            CONVERT_USAGE, reply_markup=back_markup())
+        return
+
+    amount, rest = _parse_amount(args[0])
+    if amount is None:
+        await update.message.reply_text(
+            CONVERT_USAGE, reply_markup=back_markup())
+        return
+    tokens = ([rest] if rest else []) + args[1:]
+
+    resolved = _resolve_currencies(tokens)
+    if resolved is None:
+        if not tokens:
+            # مبلغ بس من غير أي عملة → شرح الاستخدام.
+            await update.message.reply_text(
+                CONVERT_USAGE, reply_markup=back_markup())
+        elif _norm_curr(" ".join(tokens)) in _CURRENCY_LOOKUP:
+            # اللي اتكتب عملة واحدة معروفة بس → ناقص العملة التانية.
+            await update.message.reply_text(
+                CONVERT_USAGE, reply_markup=back_markup())
+        else:
+            await update.message.reply_text(
+                CONVERT_UNSUPPORTED_TEXT, reply_markup=back_markup())
+        return
+    from_code, to_code = resolved
+
+    if from_code == to_code:
+        await update.message.reply_text(
+            "━━━ 💱 تحويل عملات ━━━\n"
+            "\n"
+            f"{_fmt_money(amount)} {_CURRENCY_AR[from_code]}\n"
+            "=\n"
+            f"{_fmt_money(amount)} {_CURRENCY_AR[to_code]}\n"
+            "\n"
+            "دي نفس العملة 😄",
+            reply_markup=back_markup())
+        return
+
+    rates, iso_date = await _get_rates(from_code)
+    if not rates or to_code not in rates:
+        await update.message.reply_text(
+            CONVERT_ERROR_TEXT, reply_markup=back_markup())
+        return
+    rate = float(rates[to_code])
+    await update.message.reply_text(
+        _convert_card(amount, from_code, to_code,
+                      amount * rate, rate, iso_date),
+        reply_markup=back_markup())
+
+
+# ------------------------------------------------------------------ آلة حاسبة
+
+CALC_USAGE = (
+    "━━━ 🧮 آلة حاسبة ━━━\n"
+    "\n"
+    "اكتب:\n"
+    "/calc العملية الحسابية\n"
+    "\n"
+    "مثال:\n"
+    "/calc 15*8+120\n"
+    "/calc (100-20)/4\n"
+    "/calc 2**10\n"
+    "\n"
+    "العلامات المسموحة:\n"
+    "+ - * / % ** والأقواس ( )"
+)
+
+CALC_ERROR_TEXT = (
+    "مش قادر أحسب دي، اكتب عملية حسابية بس\n"
+    "بالأرقام والعلامات + - * / %"
+)
+
+CALC_ZERO_TEXT = "مينفعش تقسم على صفر 😅"
+
+# أمان: أقصى أس (عشان 10**1000**1000 متوقعش البوت)، وأقصى طول للتعبير.
+_CALC_MAX_EXPONENT = 1000
+_CALC_MAX_LEN = 200
+
+
+def _calc_normalize(expr: str) -> str:
+    """وحّد التعبير قبل الحساب: أرقام عربية ← إنجليزية،
+    × ← *، ÷ ← /، − ← -، و^ ← **، وشيل المسافات الزيادة."""
+    text = expr.translate(_AR_DIGITS)
+    text = (text.replace("×", "*").replace("÷", "/")
+            .replace("−", "-").replace("٫", ".").replace("^", "**"))
+    return " ".join(text.split())
+
+
+def _eval_node(node):
+    """قيّم شجرة ast — مسموح بس: أرقام، + - * / % **، أقواس، إشارة +/-.
+    أي عقدة تانية (أسماء، دوال، استدعاءات) بتترفض. مفيش eval() خالص."""
+    if isinstance(node, ast.Expression):
+        return _eval_node(node.body)
+    if isinstance(node, ast.Constant):
+        if isinstance(node.value, bool) or not isinstance(node.value, (int, float)):
+            raise ValueError("constant not allowed")
+        return node.value
+    if isinstance(node, ast.UnaryOp):
+        value = _eval_node(node.operand)
+        if isinstance(node.op, ast.USub):
+            return -value
+        if isinstance(node.op, ast.UAdd):
+            return +value
+        raise ValueError("unary op not allowed")
+    if isinstance(node, ast.BinOp):
+        left = _eval_node(node.left)
+        right = _eval_node(node.right)
+        if isinstance(node.op, ast.Add):
+            result = left + right
+        elif isinstance(node.op, ast.Sub):
+            result = left - right
+        elif isinstance(node.op, ast.Mult):
+            result = left * right
+        elif isinstance(node.op, ast.Div):
+            result = left / right  # ZeroDivisionError بتطلع لبرّه
+        elif isinstance(node.op, ast.Mod):
+            result = left % right
+        elif isinstance(node.op, ast.Pow):
+            if isinstance(right, (int, float)) and abs(right) > _CALC_MAX_EXPONENT:
+                raise ValueError("exponent too big")
+            result = left ** right
+            if isinstance(result, complex):
+                raise ValueError("complex not allowed")
+        else:
+            raise ValueError("binop not allowed")
+        if isinstance(result, int) and result.bit_length() > 4096:
+            raise ValueError("result too big")
+        if isinstance(result, float) and abs(result) > 1e15:
+            raise ValueError("result too big")
+        return result
+    raise ValueError("node not allowed")
+
+
+def _calc(expr: str):
+    """احسب تعبير حسابي آمن — بيرجع الرقم، أو بيرمي استثناء."""
+    cleaned = _calc_normalize(expr)
+    if not cleaned or len(cleaned) > _CALC_MAX_LEN:
+        raise ValueError("bad expression")
+    tree = ast.parse(cleaned, mode="eval")
+    return _eval_node(tree)
+
+
+def _fmt_calc(value) -> str:
+    """نسّق نتيجة الحساب: فواصل آلاف، و6 خانات عشرية كحد أقصى."""
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if isinstance(value, int):
+        return f"{value:,}"
+    text = f"{value:,.6f}".rstrip("0").rstrip(".")
+    return text
+
+
+async def calc_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /calc — آلة حاسبة آمنة (ast بس، من غير eval).
+    مثال: /calc 15*8+120 أو /calc (100-20)/4 أو /calc 2**10."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    if update.message is None:
+        return
+    expr = " ".join(context.args) if context.args else ""
+    if not expr.strip():
+        await update.message.reply_text(
+            CALC_USAGE, reply_markup=back_markup())
+        return
+    try:
+        result = _calc(expr)
+    except ZeroDivisionError:
+        await update.message.reply_text(
+            CALC_ZERO_TEXT, reply_markup=back_markup())
+        return
+    except Exception:
+        await update.message.reply_text(
+            CALC_ERROR_TEXT, reply_markup=back_markup())
+        return
+    text = (
+        "━━━ 🧮 آلة حاسبة ━━━\n"
+        "\n"
+        f"{_calc_normalize(expr)}\n"
+        "=\n"
+        f"{_fmt_calc(result)}"
+    )
+    await update.message.reply_text(text, reply_markup=back_markup())
+
+
+# -*- coding: utf-8 -*-
+"""
+إضافتا النكت المصرية (/joke) والأذكار (/azkar) + قائمة الخدمات —
+بوت موسوعة الكورة ⚽
+تُدرَج في bot.py مباشرة قبل `def main():` كما هي (بدون تعديل أي سطر موجود).
+
+تعتمد على ما هو موجود أصلًا في bot.py:
+    random, data, InlineKeyboardButton, InlineKeyboardMarkup,
+    _touch_user, _edit, _reply, _back_row, back_markup
+وتعتمد على data.py بعد إضافة JOKES_EG و AZKAR_MORNING و AZKAR_EVENING.
+
+نص عادي بس (من غير parse_mode ولا HTML ولا Markdown)، ومصري،
+وسطر لكل قيمة — زي باقي البوت.
+"""
+
+# ------------------------------------------------------------------ نكتة مصرية
+JOKE_USAGE = (
+    "━━━ 😂 نكتة مصرية ━━━\n"
+    "\n"
+    "اكتب /joke عشان تسمع نكتة مصرية جديدة كل مرة 😄\n"
+    "\n"
+    "أو دوس «😂 نكتة تانية» من تحت 👇"
+)
+
+
+def _joke_markup() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("😂 نكتة تانية", callback_data="joke")],
+        _back_row("menu"),
+    ])
+
+
+def _joke_text() -> str:
+    return "━━━ 😂 نكتة مصرية ━━━\n\n" + random.choice(data.JOKES_EG)
+
+
+async def joke_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /joke — نكتة مصرية عشوائية من JOKES_EG."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(_joke_text(), reply_markup=_joke_markup())
+
+
+# ------------------------------------------------------------------ أذكار
+AZKAR_USAGE = (
+    "━━━ 📿 أذكار ━━━\n"
+    "\n"
+    "اكتب /azkar عشان تختار أذكار الصباح أو أذكار المساء من الأزرار 👇"
+)
+
+AZKAR_MENU_TEXT = (
+    "━━━ 📿 أذكار ━━━\n"
+    "اختار أذكار الصباح أو أذكار المساء من تحت 👇"
+)
+
+
+def azkar_markup(parent_cb: str = "menu") -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("🌅 أذكار الصباح", callback_data="azkar:morning"),
+         InlineKeyboardButton("🌙 أذكار المساء", callback_data="azkar:evening")],
+        _back_row(parent_cb),
+    ])
+
+
+def _azkar_text(kind: str) -> str:
+    """نص قائمة الأذكار: عنوان + كل ذكر مرقم وتحته عدد مراته،
+    سطر فاضي بين كل ذكر واللي بعده. _edit و _reply بيقسموا النص
+    أجزاء مرقمة لو طلع طويل، فمفيش قص."""
+    if kind == "morning":
+        title = "━━━ 🌅 أذكار الصباح ━━━"
+        items = data.AZKAR_MORNING
+    else:
+        title = "━━━ 🌙 أذكار المساء ━━━"
+        items = data.AZKAR_EVENING
+    lines = [title, ""]
+    for i, (text, count) in enumerate(items, 1):
+        lines.append(f"{i}. {text}")
+        lines.append(f"🔁 ×{count}")
+        lines.append("")
+    return "\n".join(lines).rstrip()
+
+
+def _azkar_screen_markup(kind: str) -> InlineKeyboardMarkup:
+    """أزرار شاشة قائمة الأذكار: زرار للتبديل للفترة التانية + رجوع
+    لقائمة الأذكار (cb == "azkar")."""
+    if kind == "morning":
+        switch = InlineKeyboardButton("🌙 أذكار المساء", callback_data="azkar:evening")
+    else:
+        switch = InlineKeyboardButton("🌅 أذكار الصباح", callback_data="azkar:morning")
+    return InlineKeyboardMarkup([[switch], _back_row("azkar")])
+
+
+async def azkar_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """أمر /azkar — قائمة اختيار: أذكار الصباح أو أذكار المساء."""
+    if update.effective_user is not None:
+        _touch_user(update.effective_user)
+    await update.message.reply_text(AZKAR_MENU_TEXT, reply_markup=azkar_markup())
+
+
+# ------------------------------------------------------------------ قائمة الخدمات
+SERVICES_MENU_TEXT = "━━━ 🌍 خدمات ━━━\nاختار الخدمة من تحت 👇"
+
+
+def services_markup() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("🕌 أوقات الصلاة", callback_data="svc:pray"),
+         InlineKeyboardButton("🌤️ الطقس", callback_data="svc:weather")],
+        [InlineKeyboardButton("💱 تحويل العملات", callback_data="svc:convert"),
+         InlineKeyboardButton("📅 التاريخ الهجري", callback_data="svc:hijri")],
+        [InlineKeyboardButton("🧮 حاسبة", callback_data="svc:calc"),
+         InlineKeyboardButton("😂 نكتة مصرية", callback_data="svc:joke")],
+        [InlineKeyboardButton("🕐 توقيت العالم", callback_data="svc:worldclock"),
+         InlineKeyboardButton("📿 أذكار", callback_data="svc:azkar")],
+        _back_row("menu"),
+    ])
+
+
 def main():
     token = os.environ.get("BOT_TOKEN")
     if not token:
@@ -4625,18 +6418,35 @@ def main():
     app.add_handler(CommandHandler("decadexi", decadexi_cmd))
     app.add_handler(CommandHandler("mostapps", mostapps_cmd))
     app.add_handler(CommandHandler("egyptxi", egyptxi_cmd))
+    app.add_handler(CommandHandler("egyscorers", egyscorers_cmd))
     app.add_handler(CommandHandler("egyptwc", egyptwc_cmd))
     app.add_handler(CommandHandler("cairobycomp", cairobycomp_cmd))
     app.add_handler(CommandHandler("unbreakable", unbreakable_cmd))
     app.add_handler(CommandHandler("wcrecords", wcrecords_cmd))
+    app.add_handler(CommandHandler("scoringstreak", scoringstreak_cmd))
+    app.add_handler(CommandHandler("onematch", onematch_cmd))
+    app.add_handler(CommandHandler("mostuclcoach", mostuclcoach_cmd))
+    app.add_handler(CommandHandler("uclbest", uclbest_cmd))
     app.add_handler(CommandHandler("fastestgoals", fastestgoals_cmd))
     app.add_handler(CommandHandler("mostucl", mostucl_cmd))
     app.add_handler(CommandHandler("fivewc", fivewc_cmd))
     app.add_handler(CommandHandler("africanxi", africanxi_cmd))
     app.add_handler(CommandHandler("arabxi", arabxi_cmd))
+    app.add_handler(CommandHandler("africanpoty", africanpoty_cmd))
+    app.add_handler(CommandHandler("egyptafcon", egyptafcon_cmd))
+    app.add_handler(CommandHandler("egytop10", egytop10_cmd))
+    app.add_handler(CommandHandler("egyleaguerecords", egyleaguerecords_cmd))
     app.add_handler(CommandHandler("africaarabxi", africaarabxi_cmd))
     app.add_handler(CommandHandler("uclfinals", uclfinals_cmd))
     app.add_handler(CommandHandler("wcfinals", wcfinals_cmd))
+    app.add_handler(CommandHandler("topgk", topgk_cmd))
+    app.add_handler(CommandHandler("worldxi2026", worldxi2026_cmd))
+    app.add_handler(CommandHandler("caftitles", caftitles_cmd))
+    app.add_handler(CommandHandler("afconfinals", afconfinals_cmd))
+    app.add_handler(CommandHandler("wcbest", wcbest_cmd))
+    app.add_handler(CommandHandler("twotimewc", twotimewc_cmd))
+    app.add_handler(CommandHandler("bestwcmatches", bestwcmatches_cmd))
+    app.add_handler(CommandHandler("priciest", priciest_cmd))
     app.add_handler(CommandHandler("birthdays", birthdays_cmd))
     app.add_handler(CommandHandler("onthisday", onthisday_cmd))
     app.add_handler(CommandHandler("compareleagues", compare_leagues_cmd))
@@ -4647,6 +6457,14 @@ def main():
     app.add_handler(CommandHandler("history", history_cmd))
     app.add_handler(CommandHandler("ahlywc", ahlywc_cmd))
     app.add_handler(CommandHandler("wc2026", wc2026_cmd))
+    app.add_handler(CommandHandler("pray", pray_cmd))
+    app.add_handler(CommandHandler("weather", weather_cmd))
+    app.add_handler(CommandHandler("convert", convert_cmd))
+    app.add_handler(CommandHandler("hijri", hijri_cmd))
+    app.add_handler(CommandHandler("calc", calc_cmd))
+    app.add_handler(CommandHandler("joke", joke_cmd))
+    app.add_handler(CommandHandler("worldclock", worldclock_cmd))
+    app.add_handler(CommandHandler("azkar", azkar_cmd))
     app.add_handler(CallbackQueryHandler(on_button))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, unknown_text))
     logger.info("موسوعة الكورة شغالة")

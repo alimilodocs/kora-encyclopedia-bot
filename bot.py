@@ -6682,24 +6682,40 @@ def services_markup() -> InlineKeyboardMarkup:
 
 
 # ------------------------------------------------------------------ بحث من الإنترنت /web
-# بحث مجاني من غير أي مفتاح API ولا خدمة مدفوعة، وبيجاوب زي محرك بحث:
-# المصدر الأساسي: بحث Bing (HTML) — نتائج ويب حقيقية بمقتطفات
-#   بتجاوب على الأسئلة مباشرة (مثال: «من هي زوجه هاري كين» →
-#   كاتي كين / كيت جودلاند، متجوزين 19 يونيو 2019).
-#   بيترجع أول 3 نتائج بس — عنوان + سطر مقتطف + لينك حقيقي.
-# ملحوظات من التحقق المباشر (7 ديسمبر 2026):
-# - بارامتر setlang=ar بيخلي Bing يرجّع «لا توجد نتائج» للأسئلة
-#   العربية (اتأكد 3 مرات) — فالرابط من غيره خالص.
-# - Bing مش ثابت من نفس الـIP: نفس الرابط مرة يرجّع نتائج عربية
-#   صح ومرة يرجّع نتائج إنجليزية ملهاش علاقة — ففيه فلتر صلة
-#   (كلمة واحدة على الأقل من السؤال لازم تظهر في العنوان/المقتطف)
-#   ومحاولة تانية تلقائية لو أول محاولة مجابتش حاجة صالحة.
-# - لينكات النتائج هي إعادة توجيه Bing (ck/a): اللينك الحقيقي
-#   متشفر base64 في بارامتر u (بعد بادئة a1) — بيتفك مباشرة،
-#   ولو مفيش u بيتحاول تتبع إعادة التوجيه (HEAD ثم GET).
-# البديل: لو Bing رجّع صفر نتائج صالحة أو فشل، ملخص ويكيبيديا
-#   العربية (REST summary) لأقرب مقال — ملخص واحد نضيف + لينك.
-# بونص: سطر «إجابة سريعة» من DuckDuckGo Instant Answer لو موجود بس.
+# إجابة واحدة بس — مش قايمة نتائج — من غير أي مفتاح API ولا خدمة مدفوعة.
+# المستخدم عايز الإجابة بس، وتكون صح 100% قدر الإمكان؛ فالبوت بيجيب
+# نتائج من كذا مصدر، بيقيّمها بتداخل كلمات السؤال في العنوان/المقتطف،
+# وبيختار أحسن نتيجة واحدة وبيعرضها بمقتطفها ولينكها وبس.
+#
+# سلسلة المصادر (بالترتيب، بيقف عند أول مصدر يجيب نتيجة صالحة):
+#   أ. Bing HTML — نتائج ويب حقيقية بمقتطفات بتجاوب على الأسئلة
+#      مباشرة (مثال: «من هي زوجه هاري كين» → كاتي كين / كيت جودلاند).
+#      ملحوظات من التحقق المباشر (7 ديسمبر 2026):
+#      - بارامتر setlang=ar بيخلي Bing يرجّع «لا توجد نتائج» للأسئلة
+#        العربية (اتأكد 3 مرات) — فالرابط من غيره خالص.
+#      - Bing مش ثابت من نفس الـIP: نفس الرابط مرة يرجّع نتائج عربية
+#        صح ومرة نتائج إنجليزية ملهاش علاقة — ففيه فلتر صلة (كلمة
+#        واحدة على الأقل من السؤال لازم تظهر في العنوان/المقتطف)
+#        ومحاولتين زيادة تلقائياً لو أول محاولة مجابتش حاجة صالحة.
+#      - لينكات النتائج هي إعادة توجيه Bing (ck/a): اللينك الحقيقي
+#        متشفر base64 في بارامتر u (بعد بادئة a1) — بيتفك مباشرة،
+#        ولو مفيش u بيتحاول تتبع إعادة التوجيه (HEAD ثم GET).
+#   ب. DuckDuckGo Lite — بديل مجاني من غير مفتاح:
+#      https://lite.duckduckgo.com/lite/?q=...&kl=ar-eg
+#      (اتأكد مباشر 7 ديسمبر 2026: curl بيرجع HTTP 200 و10 نتائج،
+#      والمقتطفات بتجاوب على سؤال زوجة هاري كين). اللينكات بتاعتها
+#      إعادة توجيه //duckduckgo.com/l/?uddg=<URL الحقيقي مكود
+#      مرتين>&rut=... فبتتفك بـunquote مرتين. لاحظ: الـhref بعلامات
+#      تنصيص مزدوجة والـclass بعلامات مفردة في HTML بتاعها.
+#      تحذير من التحقق المباشر: من نفس الجهاز ده، عملاء Python
+#      (httpx بـHTTP/1.1 وHTTP/2، وurllib) بياخدوا 202 anomaly
+#      من Lite باستمرار بينما curl بياخد 200 — فالمصدر ده متروك
+#      في السلسلة لأنه ممكن يشتغل من IP تاني (زي Railway)، لكن
+#      لو رجّع 202 بيتخطى فوراً لويكيبيديا من غير ما يوقف البحث.
+#   ج. ويكيبيديا — ملخص REST لأقرب مقال (opensearch) — ملخص واحد
+#      نضيف + لينك.
+# مفيش نتيجة صالحة في أي مصدر → «مفيش نتائج»؛ كل المصادر فشلت
+# شبكياً → «البحث مش متاح دلوقتي».
 # تُدرَج في bot.py مباشرة قبل `def main():` — نص عادي فقط، بدون parse_mode.
 WEB_USAGE = (
     "━━━ 🌐 بحث من الإنترنت ━━━\n\n"
@@ -6718,9 +6734,7 @@ WEB_PROMPT = (
 )
 
 _BING_URL = "https://www.bing.com/search?q="
-_DDG_URL = (
-    "https://api.duckduckgo.com/?format=json&no_html=1&skip_disambig=1&q="
-)
+_DDG_LITE_URL = "https://lite.duckduckgo.com/lite/?q="
 _WIKI_OPENSEARCH_URL = (
     "https://ar.wikipedia.org/w/api.php"
     "?action=opensearch&limit=1&format=json&search="
@@ -6740,6 +6754,7 @@ _WEB_USER_AGENT = (
 
 _WEB_MAX_RESULTS = 3
 _WEB_SNIPPET_LEN = 200
+_WEB_ANSWER_LEN = 280
 
 # نتيجة بحث Bing:
 #   <li class="b_algo" ...><h2><a href="https://www.bing.com/ck/a?...">
@@ -6748,6 +6763,15 @@ _RE_BING_BLOCK = re.compile(r'<li class="b_algo"[^>]*>(.*?)</li>', re.S)
 _RE_BING_TITLE = re.compile(
     r'<h2[^>]*><a[^>]*href="([^"]+)"[^>]*>(.*?)</a>', re.S)
 _RE_BING_SNIPPET = re.compile(r'<p[^>]*>(.*?)</p>', re.S)
+# نتيجة DuckDuckGo Lite — لاحظ خلط علامات التنصيص في HTML بتاعها:
+#   <a rel="nofollow" href="//duckduckgo.com/l/?uddg=...&amp;rut=..."
+#   class='result-link'>العنوان</a>
+#   <td class='result-snippet'>المقتطف</td>
+_RE_DDG_LINK = re.compile(
+    r"""<a[^>]*href=["']([^"']+)["'][^>]*class='result-link'[^>]*>(.*?)</a>""",
+    re.S)
+_RE_DDG_SNIPPET = re.compile(
+    r"<td class='result-snippet'>(.*?)</td>", re.S)
 _RE_TAG = re.compile(r"<[^>]*>")
 
 # كلمات عربية/إنجليزية بتتجاهل في فلتر الصلة (حروف جر وأدوات استفهام).
@@ -6797,11 +6821,46 @@ def _web_clean(text: str, limit: int = 0) -> str:
     return clean
 
 
+def _web_trim_sentence(text: str, limit: int = _WEB_ANSWER_LEN) -> str:
+    """قصّ نص الإجابة عند limit — ويفضل عند نهاية جملة: لو النص
+    أطول من limit، دور على آخر علامة نهاية جملة (. ! ؟) في الثلث
+    الأخير من المقطوع؛ لو لقيتها قص عندها، ولو ملقيتش قص عند آخر
+    مسافة قبل limit. بيرجع نص نضيف من غير قص في نص كلمة."""
+    clean = (text or "").strip()
+    if len(clean) <= limit:
+        return clean
+    cut = clean[:limit]
+    for mark in ("؟", ".", "!", "…"):
+        pos = cut.rfind(mark)
+        if pos >= int(limit * 0.4):
+            return cut[:pos + 1].strip()
+    space = cut.rfind(" ")
+    if space > 0:
+        return cut[:space].rstrip()
+    return cut.rstrip()
+
+
+def _web_normalize_ar(text: str) -> str:
+    """وحّد حروف عربية بتتكتب بأكتر من شكل عشان المقارنة تشتغل:
+    أ/إ/آ ← ا، ة ← ه، ى ← ي، ؤ ← و، ئ ← ي، وشيل التشكيل والتطويل.
+    من غير ده «زوجه» (زي ما المستخدم بيكتبها) عمرها ما تطابق
+    «زوجة» في النتائج، و«كاس» عمرها ما تطابق «كأس» — فإجابات
+    مظبوطة كانت بتخسر قدام نتائج عامة أو ملهاش علاقة."""
+    normalized = (text or "")
+    for src, dst in (("أ", "ا"), ("إ", "ا"), ("آ", "ا"), ("ة", "ه"),
+                     ("ى", "ي"), ("ؤ", "و"), ("ئ", "ي")):
+        normalized = normalized.replace(src, dst)
+    normalized = re.sub(r"[\u064B-\u0652\u0640]", "", normalized)
+    return normalized
+
+
 def _web_query_tokens(query: str) -> list:
     """كلمات السؤال اللي ليها معنى (من غير أدوات وحروف الجر) —
-    لفلتر الصلة: نتيجة لازم تحتوي واحدة منها على الأقل."""
+    لفلتر الصلة ولتقييم النتائج: نتيجة لازم تحتوي واحدة منها.
+    الكلمات متطبّعة عربي (أ→ا، ة→ه...) عشان تطابق أي صياغة."""
     words = re.findall(r"[\w\u0600-\u06FF]+", query or "")
-    return [w for w in words if len(w) >= 2 and w not in _WEB_STOPWORDS]
+    return [_web_normalize_ar(w) for w in words
+            if len(w) >= 2 and w not in _WEB_STOPWORDS]
 
 
 def _web_is_relevant(query: str, title: str, snippet: str) -> bool:
@@ -6811,8 +6870,50 @@ def _web_is_relevant(query: str, title: str, snippet: str) -> bool:
     tokens = _web_query_tokens(query)
     if not tokens:
         return True
-    haystack = f"{title} {snippet}"
+    haystack = _web_normalize_ar(f"{title} {snippet}")
     return any(tok in haystack for tok in tokens)
+
+
+def _web_score(query: str, title: str, snippet: str) -> int:
+    """قيّم نتيجة: عدد كلمات السؤال المختلفة اللي ظهرت في العنوان
+    أو المقتطف — الأعلى يعني أقرب إجابة للسؤال."""
+    tokens = _web_query_tokens(query)
+    if not tokens:
+        return 0
+    haystack = _web_normalize_ar(f"{title} {snippet}")
+    return sum(1 for tok in tokens if tok in haystack)
+
+
+def _web_best(query: str, candidates: list):
+    """اختار أحسن نتيجة من قايمة {title, snippet, url} حسب التقييم؛
+    التعادل بيتحسم لصالح ترتيب المصدر (الأول في القايمة).
+    بيرجع None لو أحسن نتيجة ضعيفة: لازم تطابق كلمتين على الأقل
+    من السؤال (أو الكلمة الوحيدة لو السؤال كلمة واحدة) — من غير
+    كده نتيجة زي «2026» لوحدها كانت بتكسب أسئلة كاملة."""
+    tokens = _web_query_tokens(query)
+    threshold = 2 if len(tokens) >= 2 else 1
+    best = None
+    best_score = -1
+    for item in candidates or []:
+        score = _web_score(query, item.get("title") or "",
+                           item.get("snippet") or "")
+        if score > best_score:
+            best = item
+            best_score = score
+    if best is None or best_score < threshold:
+        return None
+    return best
+
+
+def _web_domain(url: str) -> str:
+    """اسم النطاق من لينك — من غير www. — لسطر المصدر."""
+    try:
+        host = urllib.parse.urlparse(url or "").netloc or ""
+    except Exception:
+        host = ""
+    if host.startswith("www."):
+        host = host[4:]
+    return host
 
 
 def _web_bing_url_from_ck(href: str):
@@ -6903,6 +7004,60 @@ async def _web_parse_bing(html_text: str, query: str, client) -> list:
     return results
 
 
+def _web_ddg_real_url(href: str) -> str:
+    """فك لينك إعادة توجيه DuckDuckGo Lite (//duckduckgo.com/l/)
+    للينك الحقيقي من بارامتر uddg — القيمة مكودة URL مرة أو
+    مرتين، فبنفك لحد 3 مرات لحد ما تستقر. بيرجع "" لو فشل."""
+    href = html.unescape(href or "").strip()
+    if not href:
+        return ""
+    if href.startswith("//"):
+        href = "https:" + href
+    if "duckduckgo.com/l/?" not in href:
+        return href
+    try:
+        params = urllib.parse.parse_qs(urllib.parse.urlparse(href).query)
+        encoded = (params.get("uddg") or [""])[0]
+        if not encoded:
+            return ""
+        decoded = encoded
+        for _ in range(3):
+            new = urllib.parse.unquote(decoded)
+            if new == decoded:
+                break
+            decoded = new
+        decoded = decoded.strip()
+        if decoded.startswith(("http://", "https://")):
+            return decoded
+    except Exception:
+        pass
+    return ""
+
+
+def _web_parse_ddg_lite(html_text: str, query: str) -> list:
+    """حلّل صفحة نتائج DuckDuckGo Lite (regex بس، من غير مكتبات):
+    بيرجع نتائج صالحة {title, snippet, url} — اللينكات الحقيقية
+    بعد فك uddg، ونتائج ملهاش علاقة بالسؤال بتتفلتر.
+    صفحة فاضية أو صفحة تحقق بترجع []."""
+    if not html_text:
+        return []
+    links = _RE_DDG_LINK.findall(html_text)
+    snippets = _RE_DDG_SNIPPET.findall(html_text)
+    results = []
+    for (href, title_raw), snippet_raw in zip(links, snippets):
+        title = _web_clean(title_raw)
+        if not title:
+            continue
+        snippet = _web_clean(snippet_raw, _WEB_SNIPPET_LEN)
+        if not _web_is_relevant(query, title, snippet):
+            continue
+        url = _web_ddg_real_url(href)
+        if not url or "duckduckgo.com" in url:
+            continue
+        results.append({"title": title, "snippet": snippet, "url": url})
+    return results
+
+
 async def _web_fetch_text(client, url: str):
     """جيب نص من URL — أي خطأ شبكة أو رد مش سليم بيرجع None بدل ما يوقع البوت."""
     try:
@@ -6927,14 +7082,38 @@ async def _web_fetch_json(client, url: str):
 
 async def _web_wiki_fallback(query: str, client):
     """بديل ويكيبيديا: أقرب مقال (opensearch) + ملخصه (REST summary).
-    بيرجع {title, extract, url} أو None."""
-    search = await _web_fetch_json(
-        client, _WIKI_OPENSEARCH_URL + urllib.parse.quote(query))
+    بيرجع {title, extract, url} أو None.
+    السؤال نفسه («من هو هداف...») مش عنوان مقال، فلو البحث
+    بالسؤال كامل مجابش حاجة، جرّب من غير أدوات الاستفهام الأولى
+    («هداف كاس العالم 2026») وبعدين آخر 3 كلمات من السؤال."""
+    searches = [query]
+    stripped = re.sub(
+        r"^\s*(من\s+(هو|هي)|ما\s+(هو|هي)|من|ما|هل)\s+", "",
+        query or "").strip(" ؟?").strip()
+    if stripped and stripped != query:
+        searches.append(stripped)
+    tokens = _web_query_tokens(query)
+    raw_words = [w for w in re.findall(r"[\w\u0600-\u06FF]+", query or "")
+                 if len(w) >= 2 and w not in _WEB_STOPWORDS]
+    if len(raw_words) >= 3:
+        tail = " ".join(raw_words[-3:])
+        if tail not in searches:
+            searches.append(tail)
+    if len(raw_words) >= 2:
+        # آخر كلمتين — غالباً اسم الشخص/الموضوع («هاري كين»).
+        tail2 = " ".join(raw_words[-2:])
+        if tail2 not in searches:
+            searches.append(tail2)
     titles = []
-    try:
-        titles = (search or [])[1] or []
-    except Exception:
-        titles = []
+    for search_q in searches:
+        search = await _web_fetch_json(
+            client, _WIKI_OPENSEARCH_URL + urllib.parse.quote(search_q))
+        try:
+            titles = (search or [])[1] or []
+        except Exception:
+            titles = []
+        if titles:
+            break
     if not titles:
         return None
     title = titles[0]
@@ -6953,18 +7132,18 @@ async def _web_wiki_fallback(query: str, client):
     }
 
 
-async def _web_search(query: str, client=None):
-    """ابحث في الويب زي محرك بحث.
+async def _web_search(query: str, client=None, wiki_client=None):
+    """ابحث في الويب وجيب إجابة واحدة بس — أحسن نتيجة من كل المصادر.
 
-    بيرجع dict فيه:
-      results: قائمة {title, snippet, url} من Bing (حد أقصى 3)
-               — فاضية لو مفيش نتائج.
-      quick: {text, url} من DuckDuckGo Instant Answer أو None.
-      wiki: {title, extract, url} من ويكيبيديا أو None (بديل بس).
-    بيرجع None لو كل المصادر فشلت خالص (مشكلة شبكة).
-    client: httpx.AsyncClient جاهز (للاختبارات) — لو None بيتعمل واحد جديد.
+    بيرجع None لو كل المصادر فشلت شبكياً (مشكلة اتصال)،
+    و{"answer": None} لو المصادر ردت بس مفيش نتيجة صالحة،
+    و{"answer": {title, snippet, url}} للإجابة الواحدة المختارة.
+    الترتيب: Bing (لحد 5 محاولات) → DuckDuckGo Lite (لحد محاولتين)
+    → ملخص ويكيبيديا. client: httpx.AsyncClient جاهز (للاختبارات)
+    — لو None بيتعمل واحد جديد؛ wiki_client اختياري للاختبارات.
     """
     own_client = client is None
+    own_wiki_client = wiki_client is None
     if own_client:
         try:
             client = _web_client(_BING_USER_AGENT)
@@ -6972,95 +7151,83 @@ async def _web_search(query: str, client=None):
             return None
     contacted = False
     try:
-        bing_html, ddg_data = await asyncio.gather(
-            _web_fetch_text(client, _BING_URL + urllib.parse.quote(query)),
-            _web_fetch_json(client, _DDG_URL + urllib.parse.quote(query)),
-        )
-    except Exception:
-        return None
-    if bing_html is not None or ddg_data is not None:
-        contacted = True
-    results = []
-    if bing_html is not None:
-        results = await _web_parse_bing(bing_html, query, client)
-        for _ in range(2):
-            if results:
-                break
-            # Bing مش ثابت من نفس الـIP: نفس الرابط مرة يرجّع
-            # نتائج صح ومرة نتائج ملهاش علاقة — محاولتين زيادة.
-            retry_html = await _web_fetch_text(
+        candidates = []
+        # أ. Bing — لحد 5 محاولات (مش ثابت من نفس الـIP: نفس السؤال
+        # مرة بيرجع نتائج صح ومرة صفحة فاضية أو نتائج ملهاش علاقة).
+        for attempt in range(5):
+            bing_html = await _web_fetch_text(
                 client, _BING_URL + urllib.parse.quote(query))
-            if retry_html is None:
-                break
+            if bing_html is None:
+                # فشل مؤقت (مش صفحة فاضية) — جرّب تاني بدل ما توقف.
+                continue
             contacted = True
-            results = await _web_parse_bing(retry_html, query, client)
-    quick = None
-    abstract = ((ddg_data or {}).get("AbstractText") or "").strip()
-    if abstract:
-        quick = {
-            "text": _web_clean(abstract, 400),
-            "url": (ddg_data or {}).get("AbstractURL") or "",
-        }
-    wiki = None
-    if not results:
-        # Bing مجابش حاجة صالحة — جرّب ملخص ويكيبيديا.
-        try:
-            wiki_client = _web_client(_WEB_USER_AGENT)
-        except Exception:
-            wiki_client = None
+            candidates = await _web_parse_bing(bing_html, query, client)
+            if candidates:
+                break
+        best = _web_best(query, candidates)
+        if best is not None:
+            return {"answer": best}
+        # ب. DuckDuckGo Lite — لحد محاولتين (أحياناً بيرجع 202 تحقق
+        # مرة واحدة وبعدين بيشتغل — فالفشل المؤقت بيتعاد مش بيوقف).
+        for _ in range(2):
+            ddg_html = await _web_fetch_text(
+                client,
+                _DDG_LITE_URL + urllib.parse.quote(query) + "&kl=ar-eg")
+            if ddg_html is None:
+                continue
+            contacted = True
+            candidates = _web_parse_ddg_lite(ddg_html, query)
+            if candidates:
+                break
+        best = _web_best(query, candidates)
+        if best is not None:
+            return {"answer": best}
+        # ج. ملخص ويكيبيديا.
+        if own_wiki_client:
+            try:
+                wiki_client = _web_client(_WEB_USER_AGENT)
+            except Exception:
+                wiki_client = None
         if wiki_client is not None:
             try:
                 wiki = await _web_wiki_fallback(query, wiki_client)
                 if wiki is not None:
                     contacted = True
+                    snippet = _web_trim_sentence(wiki["extract"])
+                    return {"answer": {
+                        "title": wiki["title"],
+                        "snippet": snippet,
+                        "url": wiki["url"],
+                    }}
             except Exception:
-                wiki = None
+                pass
             finally:
-                await wiki_client.aclose()
-        if wiki is None and quick is None:
-            if not contacted:
-                if own_client:
-                    await client.aclose()
-                return None
-            return {"results": [], "quick": None, "wiki": None}
-    if own_client:
-        await client.aclose()
-    return {"results": results, "quick": quick, "wiki": wiki}
+                if own_wiki_client:
+                    await wiki_client.aclose()
+        if not contacted:
+            return None
+        return {"answer": None}
+    finally:
+        if own_client:
+            await client.aclose()
 
 
-def _web_search_text(query: str, result: dict) -> str:
-    """نسّق نتائج بحث الويب بنفس ستايل البوت: نص عادي، فواصل،
-    نتيجة في كل بلوك (عنوان + سطر مقتطف + لينك) — من غير حشو."""
+def _web_search_text(query: str, answer: dict) -> str:
+    """نسّق إجابة بحث الويب الواحدة: السؤال + المقتطف (لحد 280 حرف
+    مقصوص عند نهاية جملة) + سطر المصدر بلينك واحد بس. نص عادي،
+    من غير قوائم ولا أقسام زيادة — الإجابة وبس."""
+    text = (answer.get("snippet") or "").strip()
+    if not text:
+        text = (answer.get("title") or "").strip()
+    text = _web_trim_sentence(text)
+    domain = _web_domain(answer.get("url") or "")
     lines = [
-        "━━━ 🌐 بحث من الإنترنت ━━━",
+        f"🌐 «{query}»",
         "",
-        f"🔍 «{query}»",
+        text,
         "",
+        f"🔗 المصدر: {domain} — {answer.get('url') or ''}",
     ]
-    for n, item in enumerate(result.get("results") or [], 1):
-        lines.append(f"{n}. {item['title']}")
-        if item["snippet"]:
-            lines.append(item["snippet"])
-        lines.append(f"🔗 {item['url']}")
-        lines.append("")
-    quick = result.get("quick")
-    if quick:
-        lines.append("━━━ 🌐 إجابة سريعة ━━━")
-        lines.append("")
-        lines.append(quick["text"])
-        if quick["url"]:
-            lines.append(f"🔗 {quick['url']}")
-        lines.append("")
-    wiki = result.get("wiki")
-    if wiki:
-        lines.append("━━━ 📖 ويكيبيديا ━━━")
-        lines.append("")
-        lines.append(wiki["title"])
-        lines.append(wiki["extract"])
-        lines.append(f"🔗 {wiki['url']}")
-        lines.append("")
-    lines.append("━━━━━━━━━━━━━━━━━")
-    lines.append("💡 للبحث في الموسوعة نفسها: /search الاسم")
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -7078,7 +7245,7 @@ async def _web_send_with_retry(message, text, reply_markup=None):
 
 
 async def _send_web_results(message, query: str):
-    """نفّذ بحث الويب وابعت النتائج (مقسمة بأمان لو طويلة)."""
+    """نفّذ بحث الويب وابعت الإجابة الواحدة (مقسمة بأمان لو طويلة)."""
     try:
         result = await _web_search(query)
     except Exception:
@@ -7090,7 +7257,8 @@ async def _send_web_results(message, query: str):
             reply_markup=back_markup(),
         )
         return
-    if not result.get("results") and not result.get("quick") and not result.get("wiki"):
+    answer = result.get("answer")
+    if not answer:
         await message.reply_text(
             f"😕 مفيش نتائج عن «{query}» في الإنترنت.\n"
             "جرّب كلمة بحث تانية.",
@@ -7098,12 +7266,13 @@ async def _send_web_results(message, query: str):
         )
         return
     await _web_send_with_retry(
-        message, _web_search_text(query, result),
+        message, _web_search_text(query, answer),
         reply_markup=back_markup())
 
 
 async def web_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """/web — بحث مجاني في الإنترنت (Bing + ويكيبيديا كبديل).
+    """/web — بحث مجاني في الإنترنت بإجابة واحدة بس
+    (Bing ثم DuckDuckGo Lite ثم ويكيبيديا كبديل).
     /web <كلمة البحث> أو /web لوحده وبعدين اكتب كلمة البحث.
     بحث الموسوعة نفسه لسه شغال زي ما هو في /search.
     """
@@ -7115,6 +7284,7 @@ async def web_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(WEB_PROMPT, reply_markup=back_markup())
         return
     await _send_web_results(update.message, query)
+
 
 # ------------------------------------------------------------------
 # Group gB (EVERYTHING wave): /ahlycaf و/zamalekcaf و/teamrecords

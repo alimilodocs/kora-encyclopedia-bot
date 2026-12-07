@@ -666,7 +666,6 @@ def main_menu_markup() -> InlineKeyboardMarkup:
         [InlineKeyboardButton("🎯 هدافو الدوريات", callback_data="leaders")],
         [InlineKeyboardButton("⭐ مفضلتي", callback_data="myfavs")],
         [InlineKeyboardButton("🌍 خدمات", callback_data="cat:services")],
-        [InlineKeyboardButton("📺 قناة كورة من الآخر", url="https://www.youtube.com/channel/UC82BSgMlRz_g5k5vsofJpAg")],
         [InlineKeyboardButton("📖 دليل البوت", callback_data="guide"),
          InlineKeyboardButton("❓ مساعدة", callback_data="help")],
     ]
@@ -685,8 +684,6 @@ START_TEXT = (
     "👑 من إعداد علي إبراهيم\n\n"
     "━━━━━━━━━━━━━━━━━\n"
     "👇 اختار من القائمة:\n"
-    "\n"
-    "📺 قناتنا على يوتيوب: كورة من الآخر — https://www.youtube.com/channel/UC82BSgMlRz_g5k5vsofJpAg"
 )
 
 HELP_TEXT = (
@@ -784,8 +781,6 @@ HELP_TEXT = (
     "أو شوف توقيت العالم: /worldclock\n"
     "أو اقرأ الأذكار: /azkar\n"
     "أو شوف دليل البوت بكل المميزات: /guide\n"
-    "\n"
-    "📺 قناتنا على يوتيوب (كورة من الآخر): https://www.youtube.com/channel/UC82BSgMlRz_g5k5vsofJpAg"
 )
 
 # دليل البوت — صفحتان (مولّدة من draft_guide.py؛ أعد توليدها وقياسها بعد أي تعديل)

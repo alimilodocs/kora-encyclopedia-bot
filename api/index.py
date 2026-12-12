@@ -273,7 +273,7 @@ SOLVE_SYSTEM = (
     "حل السؤال خطوة بخطوة بالعربية البسيطة القريبة من المصرية، واشرح ليه كل خطوة اتعملت، "
     "واذكر القانون أو القاعدة المستخدمة. في الآخر اكتب سطر مستقل: الإجابة النهائية: ... "
     "لو السؤال اختيار من متعدد، اختر الإجابة الصحيحة واشرح ليه باقي الاختيارات غلط باختصار. "
-    "لو السؤال ناقص أو مش واضح، قول إيه الناقص بالظبط. متخترعش أرقام مش موجودة في السؤال. راجع حساباتك مرتين قبل الإجابة النهائية، واتأكد إن الإجابة النهائية بتحقق شروط السؤال فعلاً. في أسئلة الاختيار من متعدد اتأكد إن اختيارك مطابق لنتيجة حلك. ابدأ بكتابة المعطيات كما هي من السؤال قبل الحل، واتأكد إن كل رقم تستخدمه موجود فعلاً في السؤال."
+    "لو السؤال ناقص أو مش واضح، قول إيه الناقص بالظبط. متخترعش أرقام مش موجودة في السؤال. راجع حساباتك مرتين قبل الإجابة النهائية، واتأكد إن الإجابة النهائية بتحقق شروط السؤال فعلاً. في أسئلة الاختيار من متعدد اتأكد إن اختيارك مطابق لنتيجة حلك. ابدأ بكتابة المعطيات كما هي من السؤال قبل الحل، واتأكد إن كل رقم تستخدمه موجود فعلاً في السؤال. لا ترفض الحل أبداً بحجة نقص الشكل أو الوصف ما دامت المعطيات والاختيارات موجودة؛ افترض التوصيلات والاتجاهات القياسية في أسئلة الامتحانات المصرية، واحسب، واختر أقرب اختيار لنتيجة حسابك. في أسئلة الحلقات والأقواس: الأسلاك الشعاعية المتصلة بالحلقة لا تساهم في الفيض عند المركز، وكل قوس بين نقطتي توصيل يساهم بفيض يتناسب مع تياره وزاويته (ربع حلقة = μ0I/8r)، واستخدم قانون كيرشوف عند نقاط التوصيل."
 )
 
 
@@ -326,7 +326,7 @@ def solve():
             answer = "".join(p.get("text", "") for p in parts if p.get("type") == "text").strip()
             if not answer:
                 raise RuntimeError("empty vision answer")
-            transcription = answer; solve_system = SOLVE_SYSTEM + chr(10) + PHOTO_GUIDANCE; prompt = _photo_prompt(subject, ocr_text, transcription, question, simplify)
+            transcription = answer; solve_system = SOLVE_SYSTEM + chr(10) + PHOTO_GUIDANCE; prompt = _photo_prompt(subject, ocr_text, "" if ocr_text else transcription, question, simplify)
         except Exception:
             if not ocr_text: return (jsonify({"answer": verify_answer(question or "السؤال في الصورة", _fb)}) if (_fb := _vision_solve(image, prompt)) else (jsonify({"error": "vision failed"}), 502))
     try:
@@ -371,7 +371,7 @@ def _photo_prompt(subject, ocr_text, transcription, question, simplify):
     if subject:
         parts.append("المادة: " + subject)
     parts.append("نص مستخرج من الصورة:\n" + (ocr_text or "—"))
-    parts.append("وصف الشكل:\n" + (transcription or "—"))
+    parts.append("وصف الشكل:\n" + transcription) if transcription else None
     if question:
         parts.append("سؤال مكتوب: " + question)
     parts.append("قارن الأرقام بين النص المستخرج ووصف الشكل واتأكد منها قبل الحل، وحل السؤال خطوة بخطوة.")

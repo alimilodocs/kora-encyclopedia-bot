@@ -191,6 +191,7 @@ def ask_health():
 
 @app.post("/api/speak")
 @app.post("/speak")
+@app.post("/api/speak.py")
 def speak():
     from flask import Response, jsonify
 

@@ -111,6 +111,7 @@ ASK_SYSTEM = (
 
 @flask_app.post("/api/ask")
 @flask_app.post("/ask")
+@flask_app.post("/api/ask.py")
 def ask():
     from flask import jsonify
 
@@ -152,6 +153,7 @@ def ask():
 
 @flask_app.get("/api/ask")
 @flask_app.get("/ask")
+@flask_app.get("/api/ask.py")
 def ask_health():
     from flask import jsonify
 

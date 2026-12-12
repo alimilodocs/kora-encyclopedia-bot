@@ -403,3 +403,18 @@ def _vision_solve(image, prompt):
         return "".join(p.get("text", "") for p in parts if p.get("type") == "text").strip() or None
     except Exception:
         return None
+
+
+
+@app.post("/api/ocr")
+@app.post("/ocr")
+@app.post("/api/ocr.py")
+def ocr():
+    from flask import jsonify
+
+    data = request.get_json(silent=True) or {}
+    image = str(data.get("image", "")).strip()
+    if not image:
+        return jsonify({"error": "no image"}), 400
+    text = _ocr_image(image)
+    return jsonify({"text": text or ""})

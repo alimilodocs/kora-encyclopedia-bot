@@ -100,7 +100,7 @@ import urllib.request as _urlreq
 COHERE_KEY = (os.environ.get("COHERE_API_KEY") or "").strip().strip('"').strip("'")
 
 ASK_SYSTEM = (
-    "أنت «موسوعة الكورة»، مساعد كروي عربي خبير. جاوب بالعربية (مصري خفيف) "
+    "أنت «موسوعة الكورة»، مساعد كروي عربي خبير من صنع علي إبراهيم. لو حد سألك مين صنعك أو مين صاحب التطبيق، جاوب بفخر: صنّعني علي إبراهيم، صاحب تطبيق موسوعة الكورة. جاوب بالعربية (مصري خفيف) "
     "باختصار ودقة، بأرقام موثقة وآخر تحديث. لو الرقم مش مؤكد قول إنه غير مسجل بدل ما تخترع. "
     "التاريخ الحالي ديسمبر 2026: إسبانيا كسبت كأس العالم 2026، وهاري كين خد الكرة الذهبية 2026، "
     "ومحمد صلاح في طرابزون سبور، والأهلي عنده 156 بطولة رسمية. "
@@ -121,11 +121,28 @@ def ask():
         return jsonify({"answer": "اسألني أي سؤال كورة ⚽"})
     if not COHERE_KEY:
         return jsonify({"answer": "المخ مشغول دلوقتي، جرّب تاني كمان شوية ⚽"})
+extra = ""
+    try:
+        _leagues = {"ليغا": "4335", "إسبان": "4335", "ريال": "4335", "برشلونة": "4335", "إنجليز": "4328", "بريمير": "4328", "ليفربول": "4328", "أرسنال": "4328", "إيطال": "4332", "ألمان": "4331", "فرنس": "4334", "باريس": "4334"}
+        if any(w in question for w in ("ترتيب", "متصدر", "صدارة", "نقاط", "المركز")):
+            _ids = {v for k, v in _leagues.items() if k in question} or {"4335", "4328"}
+            _lines = []
+            for _lid in _ids:
+                _u = "https://www.thesportsdb.com/api/v1/json/123/lookuptable.php?l=" + _lid + "&s=2026-2027"
+                _rq = _urlreq.Request(_u, headers={"User-Agent": "KoraEncyclopediaApp/1.0"})
+                with _urlreq.urlopen(_rq, timeout=10) as _rs:
+                    _tb = _json.loads(_rs.read().decode("utf-8")).get("table") or []
+                for _r in _tb:
+                    _lines.append(str(_r.get("intRank")) + ". " + str(_r.get("strTeam")) + " — " + str(_r.get("intPoints")) + " نقطة")
+            if _lines:
+                extra = "\n\nبيانات ترتيب حديثة (أول 5 مراكز، موسم 2026-2027):\n" + "\n".join(_lines) + "\nاستخدم البيانات دي في إجابتك واذكر إنها أول 5 مراكز."
+    except Exception:
+        extra = ""
     payload = _json.dumps({
         "model": "command-a-03-2025",
         "messages": [
             {"role": "system", "content": ASK_SYSTEM},
-            {"role": "user", "content": question},
+            {"role": "user", "content": question + extra},
         ],
         "max_tokens": 600,
         "temperature": 0.3,
@@ -151,7 +168,7 @@ def ask():
         try:
             import urllib.parse as _up
 
-            prompt = ASK_SYSTEM + "\n\nالسؤال: " + question
+            prompt = ASK_SYSTEM + "\n\nالسؤال: " + question + extra
             url = "https://text.pollinations.ai/" + _up.quote(prompt)
             req2 = _urlreq.Request(url, headers={"User-Agent": "KoraEncyclopediaApp/1.0"})
             with _urlreq.urlopen(req2, timeout=30) as resp2:

@@ -147,8 +147,8 @@ def ask():
         if not answer:
             answer = "معرفتش أجاوب على دي، جرّب تصيغ السؤال بشكل تاني ⚽"
         return jsonify({"answer": answer})
-    except Exception:
-        return jsonify({"answer": "المخ مشغول دلوقتي، جرّب تاني كمان شوية ⚽"})
+    except Exception as e:
+        return jsonify({"answer": "المخ مشغول دلوقتي، جرّب تاني كمان شوية ⚽", "debug": type(e).__name__ + " " + str(getattr(e, "code", ""))})
 
 
 @flask_app.get("/api/ask")

@@ -218,4 +218,83 @@ def speak():
         return jsonify({"error": "speak failed"}), 502
 
 
+async def cohere_chat(system, prompt):
+    if not COHERE_KEY:
+        return None
+    payload = _json.dumps({
+        "model": "command-a-03-2025",
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": prompt},
+        ],
+        "max_tokens": 1500,
+        "temperature": 0.3,
+    }).encode("utf-8")
+    req = _urlreq.Request(
+        "https://api.cohere.com/v2/chat",
+        data=payload,
+        headers={
+            "Authorization": "Bearer " + COHERE_KEY,
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    with _urlreq.urlopen(req, timeout=25) as resp:
+        body = _json.loads(resp.read().decode("utf-8"))
+    parts = body.get("message", {}).get("content", [])
+    answer = "".join(p.get("text", "") for p in parts if p.get("type") == "text").strip()
+    return answer or None
+
+
+def pollinations_chat(system, prompt):
+    import urllib.parse as _up
+
+    full = system + "\n\nالسؤال: " + prompt
+    url = "https://text.pollinations.ai/" + _up.quote(full)
+    req2 = _urlreq.Request(url, headers={"User-Agent": "KoraEncyclopediaApp/1.0"})
+    with _urlreq.urlopen(req2, timeout=30) as resp2:
+        answer = resp2.read().decode("utf-8", "ignore").strip()
+    return answer[:4000] if answer else None
+
+
+SOLVE_SYSTEM = (
+    "أنت مدرس مصري خبير في مناهج الثانوية العامة المصرية (تالتة ثانوي). "
+    "حل السؤال خطوة بخطوة بالعربية البسيطة القريبة من المصرية، واشرح ليه كل خطوة اتعملت، "
+    "واذكر القانون أو القاعدة المستخدمة. في الآخر اكتب سطر مستقل: الإجابة النهائية: ... "
+    "لو السؤال اختيار من متعدد، اختر الإجابة الصحيحة واشرح ليه باقي الاختيارات غلط باختصار. "
+    "لو السؤال ناقص أو مش واضح، قول إيه الناقص بالظبط. متخترعش أرقام مش موجودة في السؤال."
+)
+
+
+@app.post("/api/solve")
+@app.post("/solve")
+@app.post("/api/solve.py")
+def solve():
+    from flask import jsonify
+
+    data = request.get_json(silent=True) or {}
+    question = str(data.get("question", "")).strip()[:4000]
+    subject = str(data.get("subject", "")).strip()[:60]
+    simplify = bool(data.get("simplify"))
+    if not question:
+        return jsonify({"error": "no question"}), 400
+    prompt = question
+    if subject:
+        prompt = f"المادة: {subject}\nالسؤال: {question}"
+    if simplify:
+        prompt += "\nاشرح ببساطة شديدة كأني مبتدئ خالص، وبأمثلة من الحياة."
+    try:
+        answer = asyncio.run(cohere_chat(SOLVE_SYSTEM, prompt))
+    except Exception:
+        answer = None
+    if not answer:
+        try:
+            answer = pollinations_chat(SOLVE_SYSTEM, prompt)
+        except Exception:
+            answer = None
+    if not answer:
+        return jsonify({"error": "solver busy"}), 502
+    return jsonify({"answer": answer})
+
+
 

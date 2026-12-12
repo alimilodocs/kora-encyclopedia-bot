@@ -218,11 +218,11 @@ def speak():
         return jsonify({"error": "speak failed"}), 502
 
 
-async def cohere_chat(system, prompt):
+async def cohere_chat(system, prompt, model="command-a-03-2025"):
     if not COHERE_KEY:
         return None
     payload = _json.dumps({
-        "model": "command-a-03-2025",
+        "model": model,
         "messages": [
             {"role": "system", "content": system},
             {"role": "user", "content": prompt},
@@ -262,7 +262,7 @@ VERIFY_SYSTEM = "أنت مصحح امتحانات ثانوية عامة دقيق
 
 def verify_answer(original, answer):
     try:
-        checked = asyncio.run(cohere_chat(VERIFY_SYSTEM, original + "\n\nالحل المطلوب مراجعته:\n" + answer))
+        checked = asyncio.run(cohere_chat(VERIFY_SYSTEM, original + "\n\nالحل المطلوب مراجعته:\n" + answer, model="command-a-reasoning-08-2025"))
     except Exception:
         return answer
     return checked if checked else answer
@@ -330,7 +330,7 @@ def solve():
         except Exception:
             return jsonify({"error": "vision failed"}), 502
     try:
-        answer = asyncio.run(cohere_chat(SOLVE_SYSTEM, prompt))
+        answer = asyncio.run(cohere_chat(SOLVE_SYSTEM, prompt, model="command-a-reasoning-08-2025"))
     except Exception:
         answer = None
     if not answer:

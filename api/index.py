@@ -93,5 +93,70 @@ def index():
     return "Kora Encyclopedia Bot is running ⚽"
 
 
+# --- Ask the Encyclopedia AI chat endpoint for the Android app ---
+import json as _json
+import urllib.request as _urlreq
+
+COHERE_KEY = os.environ.get("COHERE_API_KEY", "")
+
+ASK_SYSTEM = (
+    "أنت «موسوعة الكورة»، مساعد كروي عربي خبير. جاوب بالعربية (مصري خفيف) "
+    "باختصار ودقة، بأرقام موثقة وآخر تحديث. لو الرقم مش مؤكد قول إنه غير مسجل بدل ما تخترع. "
+    "التاريخ الحالي ديسمبر 2026: إسبانيا كسبت كأس العالم 2026، وهاري كين خد الكرة الذهبية 2026، "
+    "ومحمد صلاح في طرابزون سبور، والأهلي عنده 156 بطولة رسمية. "
+    "الهداف التاريخي كريستيانو رونالدو 988 هدف، وميسي 937 هدف و433 تمريرة حاسمة و1370 مساهمة. "
+    "ركز على كورة الرجالة بس. لو السؤال مش كورة، رد بلطف إنك متخصص كورة بس."
+)
+
+
+@flask_app.post("/api/ask")
+@flask_app.post("/ask")
+def ask():
+    from flask import jsonify
+
+    data = request.get_json(silent=True) or {}
+    question = str(data.get("question", "")).strip()[:500]
+    if not question:
+        return jsonify({"answer": "اسألني أي سؤال كورة ⚽"})
+    if not COHERE_KEY:
+        return jsonify({"answer": "المخ مشغول دلوقتي، جرّب تاني كمان شوية ⚽"})
+    payload = _json.dumps({
+        "model": "command-a-03-2025",
+        "messages": [
+            {"role": "system", "content": ASK_SYSTEM},
+            {"role": "user", "content": question},
+        ],
+        "max_tokens": 600,
+        "temperature": 0.3,
+    }).encode("utf-8")
+    req = _urlreq.Request(
+        "https://api.cohere.com/v2/chat",
+        data=payload,
+        headers={
+            "Authorization": "Bearer " + COHERE_KEY,
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with _urlreq.urlopen(req, timeout=25) as resp:
+            body = _json.loads(resp.read().decode("utf-8"))
+        parts = body.get("message", {}).get("content", [])
+        answer = "".join(p.get("text", "") for p in parts if p.get("type") == "text").strip()
+        if not answer:
+            answer = "معرفتش أجاوب على دي، جرّب تصيغ السؤال بشكل تاني ⚽"
+        return jsonify({"answer": answer})
+    except Exception:
+        return jsonify({"answer": "المخ مشغول دلوقتي، جرّب تاني كمان شوية ⚽"})
+
+
+@flask_app.get("/api/ask")
+@flask_app.get("/ask")
+def ask_health():
+    from flask import jsonify
+
+    return jsonify({"ok": True, "brain": bool(COHERE_KEY)})
+
+
 # Vercel's Python runtime serves the `app` variable.
 app = flask_app

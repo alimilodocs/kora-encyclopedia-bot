@@ -1,1 +1,6 @@
-{"rewrites":[{"destination":"/api/index.py","source":"/(.*)"}]}
+{
+  "rewrites": [
+    { "source": "/api/ask", "destination": "/api/ask.py" },
+    { "source": "/(.*)", "destination": "/api/index.py" }
+  ]
+}

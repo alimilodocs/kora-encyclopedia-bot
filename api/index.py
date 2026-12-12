@@ -97,7 +97,7 @@ def index():
 import json as _json
 import urllib.request as _urlreq
 
-COHERE_KEY = os.environ.get("COHERE_API_KEY", "")
+COHERE_KEY = (os.environ.get("COHERE_API_KEY") or "").strip().strip('"').strip("'")
 
 ASK_SYSTEM = (
     "أنت «موسوعة الكورة»، مساعد كروي عربي خبير. جاوب بالعربية (مصري خفيف) "

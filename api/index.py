@@ -122,7 +122,7 @@ def ask():
     if not COHERE_KEY:
         return jsonify({"answer": "المخ مشغول دلوقتي، جرّب تاني كمان شوية ⚽"})
     payload = _json.dumps({
-        "model": "command-r7b-12-2024",
+        "model": "command-a-03-2025",
         "messages": [
             {"role": "system", "content": ASK_SYSTEM},
             {"role": "user", "content": question},
@@ -147,8 +147,20 @@ def ask():
         if not answer:
             answer = "معرفتش أجاوب على دي، جرّب تصيغ السؤال بشكل تاني ⚽"
         return jsonify({"answer": answer})
-    except Exception as e:
-        return jsonify({"answer": "المخ مشغول دلوقتي، جرّب تاني كمان شوية ⚽", "debug": type(e).__name__ + " " + str(getattr(e, "code", ""))})
+    except Exception:
+        try:
+            import urllib.parse as _up
+
+            prompt = ASK_SYSTEM + "\n\nالسؤال: " + question
+            url = "https://text.pollinations.ai/" + _up.quote(prompt)
+            req2 = _urlreq.Request(url, headers={"User-Agent": "KoraEncyclopediaApp/1.0"})
+            with _urlreq.urlopen(req2, timeout=30) as resp2:
+                answer = resp2.read().decode("utf-8", "ignore").strip()
+            if answer:
+                return jsonify({"answer": answer[:2000]})
+        except Exception:
+            pass
+        return jsonify({"answer": "المخ مشغول دلوقتي، جرّب تاني كمان شوية ⚽"})
 
 
 @flask_app.get("/api/ask")

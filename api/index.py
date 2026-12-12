@@ -228,7 +228,7 @@ async def cohere_chat(system, prompt):
             {"role": "user", "content": prompt},
         ],
         "max_tokens": 1500,
-        "temperature": 0.3,
+        "temperature": 0.1,
     }).encode("utf-8")
     req = _urlreq.Request(
         "https://api.cohere.com/v2/chat",
@@ -257,12 +257,23 @@ def pollinations_chat(system, prompt):
     return answer[:4000] if answer else None
 
 
+VERIFY_SYSTEM = "أنت مصحح امتحانات ثانوية عامة دقيق جداً. راجع الحل التالي: تحقق من كل خطوة حسابية ومنطقية ومن الإجابة النهائية. لو الحل صح تماماً، أعد كتابته كما هو. لو فيه أي غلطة، اكتب الحل الصحيح كاملاً خطوة بخطوة بنفس الأسلوب، واختم بسطر: الإجابة النهائية: ..."
+
+
+def verify_answer(original, answer):
+    try:
+        checked = asyncio.run(cohere_chat(VERIFY_SYSTEM, original + "\n\nالحل المطلوب مراجعته:\n" + answer))
+    except Exception:
+        return answer
+    return checked if checked else answer
+
+
 SOLVE_SYSTEM = (
     "أنت مدرس مصري خبير في مناهج الثانوية العامة المصرية (تالتة ثانوي). "
     "حل السؤال خطوة بخطوة بالعربية البسيطة القريبة من المصرية، واشرح ليه كل خطوة اتعملت، "
     "واذكر القانون أو القاعدة المستخدمة. في الآخر اكتب سطر مستقل: الإجابة النهائية: ... "
     "لو السؤال اختيار من متعدد، اختر الإجابة الصحيحة واشرح ليه باقي الاختيارات غلط باختصار. "
-    "لو السؤال ناقص أو مش واضح، قول إيه الناقص بالظبط. متخترعش أرقام مش موجودة في السؤال."
+    "لو السؤال ناقص أو مش واضح، قول إيه الناقص بالظبط. متخترعش أرقام مش موجودة في السؤال. راجع حساباتك مرتين قبل الإجابة النهائية، واتأكد إن الإجابة النهائية بتحقق شروط السؤال فعلاً. في أسئلة الاختيار من متعدد اتأكد إن اختيارك مطابق لنتيجة حلك."
 )
 
 
@@ -298,6 +309,7 @@ def solve():
                     ]},
                 ],
                 "max_tokens": 1500,
+                "temperature": 0.1,
             }).encode("utf-8")
             req = _urlreq.Request(
                 "https://api.cohere.com/v2/chat",
@@ -314,7 +326,7 @@ def solve():
             answer = "".join(p.get("text", "") for p in parts if p.get("type") == "text").strip()
             if not answer:
                 raise RuntimeError("empty vision answer")
-            return jsonify({"answer": answer})
+            return jsonify({"answer": verify_answer(question or "السؤال في الصورة", answer)})
         except Exception:
             return jsonify({"error": "vision failed"}), 502
     try:
@@ -328,7 +340,7 @@ def solve():
             answer = None
     if not answer:
         return jsonify({"error": "solver busy"}), 502
-    return jsonify({"answer": answer})
+    return jsonify({"answer": verify_answer(question, answer)})
 
 
 

@@ -3,6 +3,7 @@
     { "source": "/api/ask", "destination": "/api/ask.py" },
     { "source": "/api/speak", "destination": "/api/speak.py" },
     { "source": "/api/solve", "destination": "/api/solve.py" },
+    { "source": "/api/ocr", "destination": "/api/ocr.py" },
     { "source": "/(.*)", "destination": "/api/index.py" }
   ]
 }

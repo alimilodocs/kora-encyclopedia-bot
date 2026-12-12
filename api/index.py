@@ -290,11 +290,11 @@ def solve():
     image = str(data.get("image", "")).strip()
     if not question and not image:
         return jsonify({"error": "no question"}), 400
-    prompt = question
+    prompt = question; solve_system = SOLVE_SYSTEM; ocr_text = _ocr_image(image) if image else ""; transcription = ""; solve_system = SOLVE_SYSTEM + chr(10) + PHOTO_GUIDANCE if ocr_text else solve_system; prompt = _photo_prompt(subject, ocr_text, "", question, simplify) if ocr_text else prompt
     if subject:
-        prompt = f"المادة: {subject}\nالسؤال: {question}"
+        prompt = prompt if ocr_text else f"المادة: {subject}\nالسؤال: {question}"
     if simplify:
-        prompt += "\nاشرح ببساطة شديدة كأني مبتدئ خالص، وبأمثلة من الحياة."
+        prompt += ("\nاشرح ببساطة شديدة كأني مبتدئ خالص، وبأمثلة من الحياة." if not ocr_text else "")
     if image:
         try:
             if not COHERE_KEY:
@@ -302,9 +302,9 @@ def solve():
             payload = _json.dumps({
                 "model": "command-a-vision-07-2025",
                 "messages": [
-                    {"role": "system", "content": SOLVE_SYSTEM},
+                    {"role": "system", "content": "أنت ناسخ دقيق لأسئلة الامتحانات. انسخ واوصف بس، متحلش."},
                     {"role": "user", "content": [
-                        {"type": "text", "text": "اقرأ السؤال من الصورة بدقة أولاً: انسخ نص السؤال والأرقام والاختيارات، واوصف الشكل الهندسي أو الدائرة واتجاهات التيارات/الأسهم بالتفصيل، وبعدين حل خطوة بخطوة. لو رقم أو أس غير واضح، اذكر قراءتك له صراحة قبل الحل. متخترعش بيانات مش في الصورة أبداً." + (("\n" + prompt) if prompt else "")},
+                        {"type": "text", "text": "انسخ نص السؤال والأرقام والاختيارات من الصورة، واوصف الشكل: كل سلك/قوس ومكانه واتجاه التيار عليه وقيمته. متحلش السؤال، انسخ واوصف بس."},
                         {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + image}},
                     ]},
                 ],
@@ -326,21 +326,80 @@ def solve():
             answer = "".join(p.get("text", "") for p in parts if p.get("type") == "text").strip()
             if not answer:
                 raise RuntimeError("empty vision answer")
-            return jsonify({"answer": verify_answer(question or "السؤال في الصورة", answer)})
+            transcription = answer; solve_system = SOLVE_SYSTEM + chr(10) + PHOTO_GUIDANCE; prompt = _photo_prompt(subject, ocr_text, transcription, question, simplify)
         except Exception:
-            return jsonify({"error": "vision failed"}), 502
+            if not ocr_text: return (jsonify({"answer": verify_answer(question or "السؤال في الصورة", _fb)}) if (_fb := _vision_solve(image, prompt)) else (jsonify({"error": "vision failed"}), 502))
     try:
-        answer = asyncio.run(cohere_chat(SOLVE_SYSTEM, prompt, model="command-a-reasoning-08-2025"))
+        answer = asyncio.run(cohere_chat(solve_system, prompt, model="command-a-reasoning-08-2025"))
     except Exception:
         answer = None
     if not answer:
         try:
-            answer = pollinations_chat(SOLVE_SYSTEM, prompt)
+            answer = pollinations_chat(solve_system, prompt)
         except Exception:
             answer = None
     if not answer:
         return jsonify({"error": "solver busy"}), 502
-    return jsonify({"answer": verify_answer(question, answer)})
+    return jsonify({"answer": verify_answer(prompt if image else question, answer)})
 
 
 
+
+
+
+PHOTO_GUIDANCE = "في أسئلة الحلقات والأقواس المغناطيسية: الأسلاك الشعاعية المتصلة بالحلقة والمارة باتجاه المركز لا تساهم في كثافة الفيض عند المركز، وكل قوس بين نقطتي توصيل يساهم بفيض يتناسب مع تياره وزاويته، واستخدم قانون كيرشوف للتيارات عند نقاط التوصيل. افترض التوصيلات القياسية في أسئلة الامتحانات المصرية ولا ترفض الحل بحجة نقص الشكل ما دامت المعطيات والاختيارات موجودة؛ اختر أقرب اختيار لنتيجة حسابك."
+
+
+def _ocr_image(image):
+    try:
+        import urllib.parse as _up2
+
+        _form = _up2.urlencode({"apikey": "helloworld", "base64Image": "data:image/jpeg;base64," + image, "OCREngine": "2", "scale": "true"}).encode()
+        _oreq = _urlreq.Request("https://api.ocr.space/parse/image", data=_form, headers={"Content-Type": "application/x-www-form-urlencoded"}, method="POST")
+        with _urlreq.urlopen(_oreq, timeout=30) as _oresp:
+            _odata = _json.loads(_oresp.read().decode("utf-8", "ignore"))
+        _results = _odata.get("ParsedResults") or []
+        if _results:
+            return str(_results[0].get("ParsedText") or "").strip()
+    except Exception:
+        pass
+    return ""
+
+
+def _photo_prompt(subject, ocr_text, transcription, question, simplify):
+    parts = []
+    if subject:
+        parts.append("المادة: " + subject)
+    parts.append("نص مستخرج من الصورة:\n" + (ocr_text or "—"))
+    parts.append("وصف الشكل:\n" + (transcription or "—"))
+    if question:
+        parts.append("سؤال مكتوب: " + question)
+    parts.append("قارن الأرقام بين النص المستخرج ووصف الشكل واتأكد منها قبل الحل، وحل السؤال خطوة بخطوة.")
+    if simplify:
+        parts.append("اشرح ببساطة شديدة كأني مبتدئ خالص، وبأمثلة من الحياة.")
+    return "\n\n".join(parts)
+
+
+def _vision_solve(image, prompt):
+    try:
+        if not COHERE_KEY:
+            return None
+        payload = _json.dumps({
+            "model": "command-a-vision-07-2025",
+            "messages": [
+                {"role": "system", "content": SOLVE_SYSTEM},
+                {"role": "user", "content": [
+                    {"type": "text", "text": "اقرأ السؤال من الصورة بدقة أولاً: انسخ نص السؤال والأرقام والاختيارات، واوصف الشكل الهندسي أو الدائرة واتجاهات التيارات/الأسهم بالتفصيل، وبعدين حل خطوة بخطوة. لو رقم أو أس غير واضح، اذكر قراءتك له صراحة قبل الحل. متخترعش بيانات مش في الصورة أبداً." + (("\n" + prompt) if prompt else "")},
+                    {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + image}},
+                ]},
+            ],
+            "max_tokens": 1500,
+            "temperature": 0.1,
+        }).encode("utf-8")
+        req = _urlreq.Request("https://api.cohere.com/v2/chat", data=payload, headers={"Authorization": "Bearer " + COHERE_KEY, "Content-Type": "application/json"}, method="POST")
+        with _urlreq.urlopen(req, timeout=40) as resp:
+            body = _json.loads(resp.read().decode("utf-8"))
+        parts = body.get("message", {}).get("content", [])
+        return "".join(p.get("text", "") for p in parts if p.get("type") == "text").strip() or None
+    except Exception:
+        return None

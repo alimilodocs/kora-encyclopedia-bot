@@ -122,7 +122,7 @@ def ask():
     if not COHERE_KEY:
         return jsonify({"answer": "المخ مشغول دلوقتي، جرّب تاني كمان شوية ⚽"})
     payload = _json.dumps({
-        "model": "command-a-03-2025",
+        "model": "command-r7b-12-2024",
         "messages": [
             {"role": "system", "content": ASK_SYSTEM},
             {"role": "user", "content": question},

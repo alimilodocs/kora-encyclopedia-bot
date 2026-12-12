@@ -189,4 +189,32 @@ def ask_health():
     return jsonify({"ok": True, "brain": bool(COHERE_KEY)})
 
 
+@app.post("/api/speak")
+@app.post("/speak")
+def speak():
+    from flask import Response, jsonify
+
+    data = request.get_json(silent=True) or {}
+    text = str(data.get("text", "")).strip()[:800]
+    if not text:
+        return jsonify({"error": "no text"}), 400
+    try:
+        import edge_tts
+
+        async def collect():
+            out = bytearray()
+            comm = edge_tts.Communicate(text, "ar-EG-SalmaNeural", rate="+8%")
+            async for chunk in comm.stream():
+                if chunk["type"] == "audio":
+                    out += chunk["data"]
+            return bytes(out)
+
+        audio = asyncio.run(collect())
+        if not audio:
+            raise RuntimeError("empty audio")
+        return Response(audio, mimetype="audio/mpeg")
+    except Exception:
+        return jsonify({"error": "speak failed"}), 502
+
+
 

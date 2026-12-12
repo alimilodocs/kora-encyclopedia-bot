@@ -276,13 +276,47 @@ def solve():
     question = str(data.get("question", "")).strip()[:4000]
     subject = str(data.get("subject", "")).strip()[:60]
     simplify = bool(data.get("simplify"))
-    if not question:
+    image = str(data.get("image", "")).strip()
+    if not question and not image:
         return jsonify({"error": "no question"}), 400
     prompt = question
     if subject:
         prompt = f"المادة: {subject}\nالسؤال: {question}"
     if simplify:
         prompt += "\nاشرح ببساطة شديدة كأني مبتدئ خالص، وبأمثلة من الحياة."
+    if image:
+        try:
+            if not COHERE_KEY:
+                raise RuntimeError("no cohere key")
+            payload = _json.dumps({
+                "model": "command-a-vision-07-2025",
+                "messages": [
+                    {"role": "system", "content": SOLVE_SYSTEM},
+                    {"role": "user", "content": [
+                        {"type": "text", "text": prompt or "حل السؤال اللي في الصورة خطوة بخطوة"},
+                        {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + image}},
+                    ]},
+                ],
+                "max_tokens": 1500,
+            }).encode("utf-8")
+            req = _urlreq.Request(
+                "https://api.cohere.com/v2/chat",
+                data=payload,
+                headers={
+                    "Authorization": "Bearer " + COHERE_KEY,
+                    "Content-Type": "application/json",
+                },
+                method="POST",
+            )
+            with _urlreq.urlopen(req, timeout=40) as resp:
+                body = _json.loads(resp.read().decode("utf-8"))
+            parts = body.get("message", {}).get("content", [])
+            answer = "".join(p.get("text", "") for p in parts if p.get("type") == "text").strip()
+            if not answer:
+                raise RuntimeError("empty vision answer")
+            return jsonify({"answer": answer})
+        except Exception:
+            return jsonify({"error": "vision failed"}), 502
     try:
         answer = asyncio.run(cohere_chat(SOLVE_SYSTEM, prompt))
     except Exception:

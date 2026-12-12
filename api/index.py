@@ -73,12 +73,12 @@ def get_application():
     return _application
 
 
-flask_app = Flask(__name__)
+app = Flask(__name__)
 
 
-@flask_app.post(f"/{TOKEN}" if TOKEN else "/__missing_token__")
-@flask_app.post("/api/index.py")
-@flask_app.post("/index.py")
+@app.post(f"/{TOKEN}" if TOKEN else "/__missing_token__")
+@app.post("/api/index.py")
+@app.post("/index.py")
 def telegram_webhook():
     application = get_application()
     update = Update.de_json(request.get_json(force=True), application.bot)
@@ -86,9 +86,9 @@ def telegram_webhook():
     return "ok"
 
 
-@flask_app.get("/")
-@flask_app.get("/api/index.py")
-@flask_app.get("/index.py")
+@app.get("/")
+@app.get("/api/index.py")
+@app.get("/index.py")
 def index():
     return "Kora Encyclopedia Bot is running ⚽"
 
@@ -109,9 +109,9 @@ ASK_SYSTEM = (
 )
 
 
-@flask_app.post("/api/ask")
-@flask_app.post("/ask")
-@flask_app.post("/api/ask.py")
+@app.post("/api/ask")
+@app.post("/ask")
+@app.post("/api/ask.py")
 def ask():
     from flask import jsonify
 
@@ -180,14 +180,13 @@ extra = ""
         return jsonify({"answer": "المخ مشغول دلوقتي، جرّب تاني كمان شوية ⚽"})
 
 
-@flask_app.get("/api/ask")
-@flask_app.get("/ask")
-@flask_app.get("/api/ask.py")
+@app.get("/api/ask")
+@app.get("/ask")
+@app.get("/api/ask.py")
 def ask_health():
     from flask import jsonify
 
     return jsonify({"ok": True, "brain": bool(COHERE_KEY)})
 
 
-# Vercel's Python runtime serves the `app` variable.
-app = flask_app
+
